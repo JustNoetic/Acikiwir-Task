@@ -1,0 +1,38 @@
+# Keep architecture document tracked if desired, ignore temporary artifacts
+*.tmp
+~$*.docx
+
+# Flutter / Dart
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/build/
+app/.idea/
+app/*.iml
+
+# Android generated
+app/android/.gradle/
+app/android/local.properties
+app/android/**/GeneratedPluginRegistrant.*
+app/android/app/build/
+
+# Windows generated
+app/windows/flutter/ephemeral/
+app/windows/build/
+
+# Supabase local dev & secrets
+supabase/.temp/
+supabase/.branches/
+.env
+.env.*
+!.env.example
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Portable local build toolchain & alpha APK outputs
+.toolchain/
+*.apk
