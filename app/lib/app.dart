@@ -78,9 +78,7 @@ class _AcikiwirAppState extends ConsumerState<AcikiwirApp> {
     final screens = [
       const PriorityDashboardScreen(),
       const CoursesScreen(),
-      GroupBoardScreen(
-        onRequestActivateLicense: () => setState(() => _tabIndex = 3),
-      ),
+      const GroupBoardScreen(),
       const SettingsScreen(),
     ];
 

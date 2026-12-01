@@ -2,7 +2,6 @@ import 'package:acikiwir_tasks/core/format/due_format.dart';
 import 'package:acikiwir_tasks/core/theme/app_theme.dart';
 import 'package:acikiwir_tasks/domain/models/course.dart';
 import 'package:acikiwir_tasks/domain/models/group.dart';
-import 'package:acikiwir_tasks/domain/models/license_state.dart';
 import 'package:acikiwir_tasks/domain/models/personal_task.dart';
 import 'package:acikiwir_tasks/features/courses/course_detail_screen.dart';
 import 'package:acikiwir_tasks/features/courses/courses_screen.dart';
@@ -31,11 +30,6 @@ class _FakeTasks extends PersonalTasksNotifier {
 class _FakeGroups extends GroupsNotifier {
   @override
   Future<List<TaskGroup>> build() async => const [];
-}
-
-class _FakeLicense extends LicenseStateNotifier {
-  @override
-  Future<LicenseState> build() async => const LicenseState.free();
 }
 
 class _FakeCourses extends CoursesNotifier {
@@ -251,7 +245,6 @@ void main() {
             personalTasksProvider.overrideWith(() => _FakeTasks(tasks)),
             activeDaysProvider.overrideWith((ref) async => 12),
             groupsProvider.overrideWith(_FakeGroups.new),
-            licenseStateProvider.overrideWith(_FakeLicense.new),
             moodleSubmissionServiceProvider.overrideWithValue(submissions ?? _FakeSubmissions()),
           ],
           child: MaterialApp(theme: theme, home: screen),
@@ -395,7 +388,7 @@ void main() {
       });
 
       testWidgets('groups empty state ($name)', (tester) async {
-        await tester.pumpWidget(app(GroupBoardScreen(onRequestActivateLicense: () {}), theme));
+        await tester.pumpWidget(app(const GroupBoardScreen(), theme));
         await tester.pumpAndSettle();
         expect(find.text('Belum ada kelompok'), findsOneWidget);
       });
@@ -403,8 +396,8 @@ void main() {
       testWidgets('settings ($name)', (tester) async {
         await tester.pumpWidget(app(const SettingsScreen(), theme));
         await tester.pumpAndSettle();
-        expect(find.text('Paket Gratis'), findsOneWidget);
-        expect(find.text('Aktifkan Premium'), findsOneWidget);
+        expect(find.text('Hubungkan Moodle UNAI'), findsOneWidget);
+        expect(find.text('Aktifkan Premium'), findsNothing);
       });
     }
   });

@@ -1,16 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../core/format/due_format.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
-import '../../domain/models/license_state.dart';
 import '../../providers.dart';
 import '../courses/courses_screen.dart';
 import '../courses/moodle_login_sheet.dart';
 
-/// N3: Serial Key Activation, Device Lock, & DPS v1.1 "Hapus Semua Data".
+/// Moodle account, app lock, and DPS v1.1 "Hapus Semua Data".
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -19,11 +16,8 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  final _keyController = TextEditingController();
   bool _lockEnabled = false;
   bool _togglingLock = false;
-  bool _activating = false;
-  bool _showKeyField = false;
 
   @override
   void initState() {
@@ -94,41 +88,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  Future<void> _activate() async {
-    final key = _keyController.text.trim();
-    if (key.isEmpty || _activating) return;
-    FocusScope.of(context).unfocus();
-    setState(() => _activating = true);
-    final result = await ref.read(licenseStateProvider.notifier).activate(key);
-    if (!mounted) return;
-    setState(() {
-      _activating = false;
-      if (result.canCreateGroup) {
-        _showKeyField = false;
-        _keyController.clear();
-      }
-    });
-    showAppSnack(
-      context,
-      result.canCreateGroup
-          ? 'Premium aktif. Kamu sekarang bisa membuat kelompok.'
-          : (result.errorMessage ?? 'Aktivasi gagal. Periksa lagi serial key-nya.'),
-    );
-  }
-
-  @override
-  void dispose() {
-    _keyController.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final licenseAsync = ref.watch(licenseStateProvider);
-    final license = licenseAsync.valueOrNull;
-    final showKeyField = license != null && (!license.canCreateGroup || _showKeyField);
 
     return Scaffold(
       body: SafeArea(
@@ -142,7 +105,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Lisensi, keamanan, dan data',
+                    'Moodle, keamanan, dan data',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
@@ -151,71 +114,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   Text('Pengaturan', style: theme.textTheme.headlineMedium),
                 ],
               ),
-            ),
-            const SectionLabel('Lisensi'),
-            _Group(
-              children: [
-                if (licenseAsync.isLoading)
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: LinearProgressIndicator(),
-                  )
-                else if (license == null)
-                  _LicenseError(
-                    error: licenseAsync.error ?? 'unknown',
-                    onRetry: () => ref.invalidate(licenseStateProvider),
-                    onReset: () => _confirmWipeAllData(context),
-                  )
-                else
-                  _LicenseStatusTile(license: license),
-                if (showKeyField)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        TextField(
-                          controller: _keyController,
-                          textCapitalization: TextCapitalization.characters,
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => _activate(),
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontFamily: 'monospace',
-                            letterSpacing: 1,
-                          ),
-                          decoration: const InputDecoration(
-                            hintText: 'ACIK-XXXX-XXXX-XXXX',
-                            prefixIcon: Icon(Icons.key_rounded),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        FilledButton(
-                          onPressed: _activating ? null : _activate,
-                          child: Text(_activating ? 'Memverifikasi…' : 'Aktifkan Premium'),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Premium dibutuhkan untuk membuat kelompok. '
-                          'Satu serial key berlaku untuk 2 perangkat.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else if (license != null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                      child: TextButton(
-                        onPressed: () => setState(() => _showKeyField = true),
-                        child: const Text('Ganti serial key'),
-                      ),
-                    ),
-                  ),
-              ],
             ),
             const SectionLabel('Moodle'),
             const _Group(children: [_MoodleAccountTile()]),
@@ -245,7 +143,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ListTile(
                   leading: Icon(Icons.delete_forever_outlined, color: scheme.error),
                   title: Text('Hapus semua data', style: TextStyle(color: scheme.error)),
-                  subtitle: const Text('Tugas, kelompok, pengingat, dan lisensi di HP ini.'),
+                  subtitle: const Text('Tugas, kelompok, pengingat, dan akun Moodle di HP ini.'),
                   onTap: () => _confirmWipeAllData(context),
                 ),
               ],
@@ -270,7 +168,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         icon: Icon(Icons.delete_forever_outlined, color: Theme.of(ctx).colorScheme.error),
         title: const Text('Hapus semua data?'),
         content: const Text(
-          'Semua tugas pribadi, kelompok, pengingat, dan lisensi di HP ini akan dihapus '
+          'Semua tugas pribadi, kelompok, pengingat, dan akun Moodle di HP ini akan dihapus '
           'permanen. Anggota kelompok akan diberi tahu saat sinkron berikutnya.',
         ),
         actions: [
@@ -311,7 +209,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.invalidate(coursesProvider);
     ref.invalidate(moodleAccountProvider);
     ref.invalidate(groupsProvider);
-    ref.invalidate(licenseStateProvider);
 
     if (mounted) {
       setState(() => _lockEnabled = false);
@@ -409,131 +306,6 @@ class _Group extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: children,
         ),
-      ),
-    );
-  }
-}
-
-class _LicenseError extends StatelessWidget {
-  const _LicenseError({
-    required this.error,
-    required this.onRetry,
-    required this.onReset,
-  });
-
-  final Object error;
-  final VoidCallback onRetry;
-  final VoidCallback onReset;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Status lisensi tidak bisa dibaca', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text(
-            friendlyError(error),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children: [
-              FilledButton.tonal(onPressed: onRetry, child: const Text('Coba lagi')),
-              TextButton(onPressed: onReset, child: const Text('Reset data lokal')),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LicenseStatusTile extends StatelessWidget {
-  const _LicenseStatusTile({required this.license});
-
-  final LicenseState license;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final urgency = UrgencyColors.on(context);
-    final fmt = DateFormat('d MMM yyyy', 'id_ID');
-
-    final (icon, tone, title, subtitle) = switch (license.status) {
-      LicenseStatus.free => (
-          Icons.person_outline_rounded,
-          urgency.of(Urgency.none),
-          'Paket Gratis',
-          'Tugas pribadi dan pengingat tanpa batas. Bisa gabung ke kelompok teman.',
-        ),
-      LicenseStatus.active => (
-          Icons.workspace_premium_rounded,
-          urgency.of(Urgency.later),
-          'Premium aktif',
-          'Berlaku hingga ${fmt.format(license.payload!.expiresAt)}. '
-              'Dicek ulang otomatis tiap 7 hari.',
-        ),
-      LicenseStatus.gracePeriod => (
-          Icons.wifi_off_rounded,
-          urgency.of(Urgency.soon),
-          'Premium · masa tenggang',
-          'Belum tervalidasi online. Sambungkan internet sebelum '
-              '${fmt.format(license.payload!.graceUntil)}.',
-        ),
-      LicenseStatus.expired => (
-          Icons.history_rounded,
-          urgency.of(Urgency.overdue),
-          'Lisensi kedaluwarsa',
-          license.errorMessage ?? 'Masa tenggang 14 hari atau langganan sudah habis.',
-        ),
-      LicenseStatus.revoked => (
-          Icons.block_rounded,
-          urgency.of(Urgency.overdue),
-          'Lisensi dicabut',
-          license.errorMessage ?? 'Perangkat ini sudah dilepas dari serial key.',
-        ),
-    };
-
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: tone.background,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: tone.foreground),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: theme.textTheme.titleMedium),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

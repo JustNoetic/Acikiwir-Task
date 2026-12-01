@@ -11,14 +11,9 @@ import '../../providers.dart';
 import 'group_detail_screen.dart';
 
 /// N2: P2P Group Task Board (WebRTC + LAN + CRDT).
-/// Creating groups requires an active/grace Premium license; joining is free.
+/// Anyone can create or join a group (no paywall in the demo build).
 class GroupBoardScreen extends ConsumerWidget {
-  const GroupBoardScreen({
-    super.key,
-    required this.onRequestActivateLicense,
-  });
-
-  final VoidCallback onRequestActivateLicense;
+  const GroupBoardScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -85,14 +80,6 @@ class GroupBoardScreen extends ConsumerWidget {
   }
 
   Future<void> _create(BuildContext context, WidgetRef ref) async {
-    final canCreate = await ref
-        .read(licenseStateProvider.future)
-        .then((l) => l.canCreateGroup, onError: (_) => false);
-    if (!context.mounted) return;
-    if (!canCreate) {
-      await _showPremiumSheet(context);
-      return;
-    }
     final group = await showModalBottomSheet<TaskGroup>(
       context: context,
       isScrollControlled: true,
@@ -101,56 +88,6 @@ class GroupBoardScreen extends ConsumerWidget {
     );
     if (group == null || !context.mounted) return;
     await Navigator.of(context).push(GroupDetailScreen.route(group.id));
-  }
-
-  Future<void> _showPremiumSheet(BuildContext context) {
-    return showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) {
-        final theme = Theme.of(ctx);
-        return SheetBody(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Icon(Icons.workspace_premium_outlined,
-                  size: 40, color: theme.colorScheme.primary),
-              const SizedBox(height: 12),
-              Text(
-                'Membuat kelompok perlu Premium',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Cukup satu orang (biasanya ketua) yang punya serial key. '
-                'Anggota yang diundang bergabung gratis.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 24),
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  onRequestActivateLicense();
-                },
-                child: const Text('Masukkan serial key'),
-              ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  showJoinGroupSheet(context);
-                },
-                child: const Text('Gabung ke kelompok teman'),
-              ),
-            ],
-          ),
-        );
-      },
-    );
   }
 }
 

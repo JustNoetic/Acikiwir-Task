@@ -40,7 +40,7 @@ cd app && flutter build apk --release
 
 ### Optional build settings (`--dart-define`)
 
-The everyday APK is built **without** any of these. Moodle works without them. The Supabase-backed parts (license activation, signaling for P2P groups) stay off until they are set.
+The everyday APK is built **without** any of these. Moodle works without them. Internet signaling for P2P groups stays off until the Supabase values are set; groups still sync over the same Wi-Fi (LAN). `LICENSE_PUBLIC_KEY_B64` is unused while the paywall is off (see [Licensing](#licensing-paused)).
 
 | Define | Purpose | Default |
 |---|---|---|
@@ -121,11 +121,11 @@ flutter test test/moodle_test.dart
    - **Tugas:** the priority dashboard.
    - **Matkul:** courses, including Moodle.
    - **Kelompok:** P2P group boards.
-   - **Pengaturan:** license and privacy settings.
+   - **Pengaturan:** Moodle account, app lock and privacy settings.
 2. **Local back end (`app/lib/core/`, `app/lib/services/`).**
    - **Priority & reminders:** sorting by deadline urgency, with manual reorder. Local notifications at H-3 and H-1 (3 days and 1 day before the deadline). Done tasks are archived after one year.
    - **CRDT sync & P2P:** Hybrid Logical Clock plus Last-Write-Wins merge, AES-256-GCM group keys, WebRTC DataChannels, LAN discovery (`nsd`) and gossip forwarding.
-   - **License client:** offline Ed25519 verification, revalidation every 7 days, a 14-day offline grace period, and at most 2 devices per serial key. The free tier covers personal tasks. Premium unlocks creating groups; invited members join free.
+   - **License client (dormant):** offline Ed25519 verification, revalidation every 7 days, a 14-day offline grace period, and at most 2 devices per serial key. Not used by the demo build; see [Licensing](#licensing-paused).
    - **Moodle (`services/moodle/`):** login, sync, file downloads and submission. See below.
 3. **Local database (`app/lib/data/local/`).** SQLite encrypted with SQLCipher (`sqflite_sqlcipher`). The key is kept in `flutter_secure_storage` and gated by device PIN or biometrics (`local_auth`). Personal tasks never leave the device.
 4. **Cloud (`supabase/`).** Supabase PostgreSQL in the Singapore region holds **only** license metadata, plus Edge Functions (`activate-license`, `validate-license`, `revoke-device`) and Realtime channels for WebRTC signaling. The signaling channels carry only hashed group IDs, SDP/ICE data and license tokens, never task data.
@@ -151,9 +151,20 @@ flutter test test/moodle_test.dart
 
 ---
 
-## Supabase setup (license & signaling)
+## Licensing (paused)
 
-Only needed for Premium licenses and P2P groups. The Moodle and personal-task features work without it.
+The current build is a free demo: every feature (personal tasks, groups, Moodle) works with no serial key, and there is no license section in Pengaturan. The license code is kept but not wired in, so it can come back later:
+
+- App: `services/license/license_client.dart`, `domain/models/license_state.dart`, `licenseClientProvider` / `licenseStateProvider` in `providers.dart` (nothing watches them now). "Hapus semua data" still calls `revoke-device`, which does nothing when no token is cached.
+- Server: the `licenses` tables and the `activate-license`, `validate-license`, `revoke-device` functions below.
+
+To bring a paywall back, gate the feature on `licenseStateProvider` again and restore a license section in `features/settings/settings_screen.dart`. Before selling keys, add a key-issuing script and a rate limit on `activate-license`.
+
+---
+
+## Supabase setup (signaling & license)
+
+Only needed for P2P groups over the internet (and the paused license functions). Personal tasks, Moodle, and groups on the same Wi-Fi work without it.
 
 ### 1. Generate the Ed25519 license signing keypair
 
@@ -230,5 +241,5 @@ E:\Software\Android\
 
 - **N1:** Offline personal task tracker. Fast entry (under 30 s), automatic deadline priority with manual reorder, H-3 and H-1 local notifications, no ads, and a local counter of active days. Moodle import and submission.
 - **N2:** P2P group boards. Invite by QR or code with a shared group key, assignee and completion tracking, WebRTC + LAN `nsd` + gossip CRDT merge.
-- **N3:** Premium serial key activation. Manual QRIS distribution, 2-device cap, validation every 7 days, 14-day offline grace period.
+- **N3:** Premium serial key activation. Manual QRIS distribution, 2-device cap, validation every 7 days, 14-day offline grace period. **Paused:** the demo build is fully free; the code is kept dormant.
 - **Next:** an account center using Supabase Auth, tied to the serial key. It must never reuse Moodle credentials.

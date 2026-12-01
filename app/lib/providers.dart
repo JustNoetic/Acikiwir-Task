@@ -545,9 +545,6 @@ class GroupsNotifier extends AsyncNotifier<List<TaskGroup>> {
     required String name,
     required String creatorName,
   }) async {
-    final license = await ref.read(licenseStateProvider.future);
-    if (!license.canCreateGroup) return null;
-
     final db = ref.read(databaseHelperProvider);
     final crypto = ref.read(cryptoServiceProvider);
     final lock = ref.read(appLockServiceProvider);
@@ -559,7 +556,7 @@ class GroupsNotifier extends AsyncNotifier<List<TaskGroup>> {
       idHash: crypto.sha256Hex(id),
       name: name.trim(),
       groupKeyB64: crypto.generateGroupKeyBase64(),
-      creatorLicenseToken: license.rawToken,
+      creatorLicenseToken: null,
       createdAt: DateTime.now(),
     );
 
