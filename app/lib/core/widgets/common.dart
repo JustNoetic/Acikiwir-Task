@@ -145,7 +145,7 @@ class Tag extends StatelessWidget {
   }
 }
 
-/// Round tick box used for completing tasks.
+/// Round tick box used for completing tasks with a tactile spring scale.
 class CircleCheck extends StatelessWidget {
   const CircleCheck({
     super.key,
@@ -174,31 +174,37 @@ class CircleCheck extends StatelessWidget {
         radius: 22,
         child: Padding(
           padding: const EdgeInsets.all(10),
-          child: AnimatedContainer(
+          child: AnimatedScale(
+            scale: checked ? 1.0 : 0.96,
             duration: const Duration(milliseconds: 180),
-            width: 24,
-            height: 24,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: missed
-                  ? scheme.outlineVariant
-                  : checked
-                      ? scheme.primary
-                      : Colors.transparent,
-              border: Border.all(
+            curve: Curves.easeOutBack,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
                 color: missed
                     ? scheme.outlineVariant
                     : checked
                         ? scheme.primary
-                        : scheme.outline,
-                width: 1.8,
+                        : Colors.transparent,
+                border: Border.all(
+                  color: missed
+                      ? scheme.outlineVariant
+                      : checked
+                          ? scheme.primary
+                          : scheme.outline,
+                  width: 1.8,
+                ),
               ),
+              child: missed
+                  ? Icon(Icons.remove_rounded, size: 16, color: scheme.onSurfaceVariant)
+                  : checked
+                      ? Icon(Icons.check_rounded, size: 16, color: scheme.onPrimary)
+                      : null,
             ),
-            child: missed
-                ? Icon(Icons.remove_rounded, size: 16, color: scheme.onSurfaceVariant)
-                : checked
-                    ? Icon(Icons.check_rounded, size: 16, color: scheme.onPrimary)
-                    : null,
           ),
         ),
       ),
@@ -361,39 +367,46 @@ class EmptyState extends StatelessWidget {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(32, 24, 32, 96),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 88,
-              height: 88,
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(28),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 92,
+                height: 92,
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(
+                    color: scheme.primary.withValues(alpha: 0.14),
+                    width: 1.5,
+                  ),
+                ),
+                child: Icon(icon, size: 42, color: scheme.primary),
               ),
-              child: Icon(icon, size: 40, color: scheme.primary),
-            ),
-            const SizedBox(height: 20),
-            Text(title, style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.45,
+              const SizedBox(height: 20),
+              Text(title, style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  height: 1.45,
+                ),
               ),
-            ),
-            if (actions.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 12,
-                runSpacing: 12,
-                children: actions,
-              ),
+              if (actions.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: actions,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -608,6 +621,160 @@ class SourceBadge extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Centers content within [maxWidth] on tablet and desktop screens while
+/// remaining full-width on phones. Set [shrinkHeight] when placing inside a
+/// height-sensitive slot such as `Scaffold.bottomNavigationBar`.
+class ResponsiveCenter extends StatelessWidget {
+  const ResponsiveCenter({
+    super.key,
+    required this.child,
+    this.maxWidth = 880,
+    this.shrinkHeight = false,
+  });
+
+  final Widget child;
+  final double maxWidth;
+  final bool shrinkHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: shrinkHeight ? Alignment.center : Alignment.topCenter,
+      heightFactor: shrinkHeight ? 1.0 : null,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: shrinkHeight ? SizedBox(width: double.infinity, child: child) : child,
+      ),
+    );
+  }
+}
+
+/// Smoothly expands or collapses a section of content.
+class AnimatedCollapsible extends StatelessWidget {
+  const AnimatedCollapsible({
+    super.key,
+    required this.expanded,
+    required this.child,
+  });
+
+  final bool expanded;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: expanded ? child : const SizedBox.shrink(),
+    );
+  }
+}
+
+/// Horizontal row of M3 Expressive filter chips.
+class FilterPillBar<T> extends StatelessWidget {
+  const FilterPillBar({
+    super.key,
+    required this.items,
+    required this.selected,
+    required this.onSelected,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16),
+  });
+
+  final List<(T value, String label, IconData? icon)> items;
+  final T selected;
+  final ValueChanged<T> onSelected;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 40,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: padding,
+        child: Row(
+          children: [
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Builder(
+                builder: (context) {
+                  final item = items[i];
+                  final isSelected = item.$1 == selected;
+                  return ChoiceChip(
+                    avatar: item.$3 != null
+                        ? Icon(
+                            item.$3,
+                            size: 16,
+                            color: isSelected
+                                ? Theme.of(context).colorScheme.onPrimaryContainer
+                                : Theme.of(context).colorScheme.onSurfaceVariant,
+                          )
+                        : null,
+                    label: Text(item.$2),
+                    selected: isSelected,
+                    onSelected: (_) => onSelected(item.$1),
+                  );
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Clean tonal banner for guidance, privacy notices, and inline alerts.
+class TonalInfoBanner extends StatelessWidget {
+  const TonalInfoBanner({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.trailing,
+    this.backgroundColor,
+    this.foregroundColor,
+  });
+
+  final IconData icon;
+  final String text;
+  final Widget? trailing;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final bg = backgroundColor ?? scheme.secondaryContainer;
+    final fg = foregroundColor ?? scheme.onSecondaryContainer;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: fg),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: theme.textTheme.bodySmall?.copyWith(color: fg, height: 1.4),
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            trailing!,
+          ],
         ],
       ),
     );

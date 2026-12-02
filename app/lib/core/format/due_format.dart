@@ -93,6 +93,13 @@ class DueFormat {
   static String shortDate(DateTime d) =>
       DateFormat('d MMM yyyy', locale).format(d);
 
+  /// "Desember 2026"
+  static String monthYear(DateTime d) =>
+      DateFormat('MMMM yyyy', locale).format(d);
+
+  static bool isSameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
   static String sectionTitle(Urgency u) => switch (u) {
         Urgency.overdue => 'Terlambat',
         Urgency.today => 'Hari ini',

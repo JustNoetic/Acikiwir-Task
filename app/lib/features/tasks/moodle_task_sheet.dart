@@ -272,10 +272,14 @@ class MoodleTaskSheet extends ConsumerWidget {
                   ],
                 ],
               ),
-              const SizedBox(height: 24),
-              if (hasDescription)
-                SelectionArea(child: MoodleHtml(current.description, onLink: link))
-              else if (!hasInstructions && !current.isQuiz)
+              const SizedBox(height: 20),
+              _PersonalNotesCard(task: current),
+              const SizedBox(height: 20),
+              if (hasDescription) ...[
+                Text('Deskripsi', style: theme.textTheme.titleSmall),
+                const SizedBox(height: 8),
+                SelectionArea(child: MoodleHtml(current.description, onLink: link)),
+              ] else if (!hasInstructions && !current.isQuiz)
                 Text('Belum ada deskripsi.', style: muted),
               if (hasInstructions) ...[
                 const SizedBox(height: 24),
@@ -473,6 +477,151 @@ class _QuizSummary extends StatelessWidget {
                 fact(Icons.replay_rounded, 'Percobaan', attempts),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Editable personal note attached locally to any Moodle task or quiz.
+class _PersonalNotesCard extends ConsumerStatefulWidget {
+  const _PersonalNotesCard({required this.task});
+
+  final PersonalTask task;
+
+  @override
+  ConsumerState<_PersonalNotesCard> createState() => _PersonalNotesCardState();
+}
+
+class _PersonalNotesCardState extends ConsumerState<_PersonalNotesCard> {
+  bool _editing = false;
+  bool _saving = false;
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.task.notes);
+
+  @override
+  void didUpdateWidget(covariant _PersonalNotesCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_editing && oldWidget.task.notes != widget.task.notes) {
+      _controller.text = widget.task.notes;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(personalTasksProvider.notifier)
+          .updateTaskNotes(widget.task, _controller.text);
+      if (mounted) {
+        setState(() {
+          _editing = false;
+          _saving = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _saving = false);
+        showAppSnack(context, 'Gagal menyimpan catatan.');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final hasNotes = widget.task.notes.trim().isNotEmpty;
+
+    if (!_editing && !hasNotes) {
+      return OutlinedButton.icon(
+        onPressed: () => setState(() => _editing = true),
+        icon: const Icon(Icons.sticky_note_2_outlined, size: 18),
+        label: const Text('Tambah catatan pribadi'),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          alignment: Alignment.centerLeft,
+        ),
+      );
+    }
+
+    return Card(
+      color: scheme.surfaceContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.sticky_note_2_outlined, size: 17, color: scheme.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Catatan pribadi',
+                    style: theme.textTheme.labelLarge?.copyWith(color: scheme.primary),
+                  ),
+                ),
+                if (!_editing)
+                  TextButton(
+                    onPressed: () {
+                      _controller.text = widget.task.notes;
+                      setState(() => _editing = true);
+                    },
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    child: const Text('Ubah'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (_editing) ...[
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                minLines: 2,
+                maxLines: 5,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  hintText: 'Tulis pengingat atau catatan belajar…',
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: _saving
+                        ? null
+                        : () {
+                            _controller.text = widget.task.notes;
+                            setState(() => _editing = false);
+                          },
+                    child: const Text('Batal'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _saving ? null : _save,
+                    style: FilledButton.styleFrom(minimumSize: const Size(88, 40)),
+                    child: Text(_saving ? 'Menyimpan…' : 'Simpan'),
+                  ),
+                ],
+              ),
+            ] else
+              Text(
+                widget.task.notes,
+                style: theme.textTheme.bodyMedium?.copyWith(height: 1.4),
+              ),
           ],
         ),
       ),

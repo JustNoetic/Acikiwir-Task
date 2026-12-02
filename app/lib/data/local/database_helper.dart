@@ -493,11 +493,34 @@ class DatabaseHelper {
     );
   }
 
-  Future<List<GroupMember>> getGroupMembers(String groupId) async {
+  Future<void> renameGroup(String groupId, String name) async {
+    final db = await database;
+    await db.update(
+      'groups',
+      {'name': name.trim()},
+      where: 'id = ?',
+      whereArgs: [groupId],
+    );
+  }
+
+  Future<void> softDeleteGroup(String groupId) async {
+    final db = await database;
+    await db.update(
+      'groups',
+      {'is_deleted': 1},
+      where: 'id = ?',
+      whereArgs: [groupId],
+    );
+  }
+
+  Future<List<GroupMember>> getGroupMembers(
+    String groupId, {
+    bool includeDeleted = false,
+  }) async {
     final db = await database;
     final rows = await db.query(
       'group_members',
-      where: 'group_id = ? AND is_deleted = 0',
+      where: includeDeleted ? 'group_id = ?' : 'group_id = ? AND is_deleted = 0',
       whereArgs: [groupId],
     );
     return rows.map(GroupMember.fromMap).toList();
@@ -556,6 +579,17 @@ class DatabaseHelper {
       task.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  /// Every active (non-deleted) task across all active groups.
+  Future<List<GroupTask>> getAllActiveGroupTasks() async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT gt.* FROM group_tasks gt
+      INNER JOIN groups g ON g.id = gt.group_id
+      WHERE gt.is_deleted = 0 AND g.is_deleted = 0
+    ''');
+    return rows.map(GroupTask.fromMap).toList();
   }
 
   // ---- CRDT Sync Change Log ----

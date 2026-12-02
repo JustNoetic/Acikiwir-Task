@@ -14,11 +14,13 @@ class TaskEditorSheet extends ConsumerStatefulWidget {
     super.key,
     this.task,
     this.initialCourse = '',
+    this.initialDueAt,
     required this.messenger,
   });
 
   final PersonalTask? task;
   final String initialCourse;
+  final DateTime? initialDueAt;
   final ScaffoldMessengerState messenger;
 
   /// Opens the editor for a new or manual task, or the read-only detail
@@ -27,6 +29,7 @@ class TaskEditorSheet extends ConsumerStatefulWidget {
     BuildContext context, {
     PersonalTask? task,
     String initialCourse = '',
+    DateTime? initialDueAt,
   }) {
     if (task != null && task.isMoodle) return MoodleTaskSheet.show(context, task);
     final messenger = ScaffoldMessenger.of(context);
@@ -37,6 +40,7 @@ class TaskEditorSheet extends ConsumerStatefulWidget {
       builder: (_) => TaskEditorSheet(
         task: task,
         initialCourse: initialCourse,
+        initialDueAt: initialDueAt,
         messenger: messenger,
       ),
     );
@@ -49,8 +53,10 @@ class TaskEditorSheet extends ConsumerStatefulWidget {
 class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
   late final TextEditingController _title;
   late final TextEditingController _course;
+  late final TextEditingController _notes;
   DateTime? _due;
   bool _saving = false;
+  bool _showNotes = false;
 
   bool get _editing => widget.task != null;
 
@@ -62,13 +68,16 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
       ..addListener(() => setState(() {}));
     _course = TextEditingController(text: task?.course ?? widget.initialCourse)
       ..addListener(() => setState(() {}));
-    _due = task != null ? task.dueAt : DeadlinePicker.defaultDue();
+    _notes = TextEditingController(text: task?.notes ?? '');
+    _showNotes = (task?.notes ?? '').isNotEmpty;
+    _due = task != null ? task.dueAt : (widget.initialDueAt ?? DeadlinePicker.defaultDue());
   }
 
   @override
   void dispose() {
     _title.dispose();
     _course.dispose();
+    _notes.dispose();
     super.dispose();
   }
 
@@ -114,10 +123,16 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
           widget.task!,
           title: title,
           course: _course.text,
+          notes: _notes.text,
           dueAt: _due,
         );
       } else {
-        await notifier.addTask(title: title, course: _course.text, dueAt: _due);
+        await notifier.addTask(
+          title: title,
+          course: _course.text,
+          notes: _notes.text,
+          dueAt: _due,
+        );
       }
       if (!mounted) return;
       Navigator.pop(context);
@@ -189,9 +204,16 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _save(),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               hintText: 'Mata kuliah (opsional)',
-              prefixIcon: Icon(Icons.school_outlined),
+              prefixIcon: const Icon(Icons.school_outlined),
+              suffixIcon: _course.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Hapus matkul',
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () => _course.clear(),
+                    ),
             ),
           ),
           if (courses.isNotEmpty) ...[
@@ -213,7 +235,33 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
               ),
             ),
           ],
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
+          if (!_showNotes)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(() => _showNotes = true),
+                icon: const Icon(Icons.sticky_note_2_outlined, size: 18),
+                label: const Text('Tambah catatan'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                ),
+              ),
+            )
+          else ...[
+            TextField(
+              controller: _notes,
+              minLines: 2,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                hintText: 'Catatan pribadi (opsional)',
+                prefixIcon: Icon(Icons.sticky_note_2_outlined),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
           Text('Tenggat', style: theme.textTheme.labelLarge),
           const SizedBox(height: 10),
           DeadlinePicker(value: _due, onChanged: (v) => setState(() => _due = v)),

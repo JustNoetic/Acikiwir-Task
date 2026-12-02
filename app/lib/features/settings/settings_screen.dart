@@ -92,70 +92,144 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final themeMode = ref.watch(themeModeProvider).valueOrNull ?? ThemeMode.system;
 
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 32),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: ResponsiveCenter(
+          maxWidth: 760,
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 32),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Moodle, tampilan, keamanan, dan data',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text('Pengaturan', style: theme.textTheme.headlineMedium),
+                  ],
+                ),
+              ),
+              const SectionLabel('Ringkasan lokal'),
+              const _LocalOverviewCard(),
+              const SectionLabel('Moodle'),
+              const _Group(children: [_MoodleAccountTile()]),
+              const SectionLabel('Tampilan'),
+              _Group(
                 children: [
-                  Text(
-                    'Moodle, keamanan, dan data',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.palette_outlined, color: scheme.onSurfaceVariant),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text('Tema aplikasi', style: theme.textTheme.titleSmall),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<ThemeMode>(
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment(
+                                value: ThemeMode.system,
+                                icon: Icon(Icons.brightness_auto_outlined, size: 17),
+                                label: Text('Sistem'),
+                              ),
+                              ButtonSegment(
+                                value: ThemeMode.light,
+                                icon: Icon(Icons.light_mode_outlined, size: 17),
+                                label: Text('Terang'),
+                              ),
+                              ButtonSegment(
+                                value: ThemeMode.dark,
+                                icon: Icon(Icons.dark_mode_outlined, size: 17),
+                                label: Text('Gelap'),
+                              ),
+                            ],
+                            selected: {themeMode},
+                            onSelectionChanged: (s) =>
+                                ref.read(themeModeProvider.notifier).setMode(s.first),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text('Pengaturan', style: theme.textTheme.headlineMedium),
                 ],
               ),
-            ),
-            const SectionLabel('Moodle'),
-            const _Group(children: [_MoodleAccountTile()]),
-            const SectionLabel('Keamanan'),
-            _Group(
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.fingerprint_rounded),
-                  title: const Text('Kunci aplikasi'),
-                  subtitle: const Text('Minta PIN, pola, atau sidik jari saat membuka.'),
-                  value: _lockEnabled,
-                  onChanged: _togglingLock ? null : _toggleAppLock,
-                ),
-              ],
-            ),
-            const SectionLabel('Data & privasi'),
-            _Group(
-              children: [
-                const ListTile(
-                  leading: Icon(Icons.phone_android_rounded),
-                  title: Text('Tugas pribadi hanya di HP ini'),
-                  subtitle: Text(
-                    'Disimpan terenkripsi dan tidak pernah dikirim ke server.',
+              const SectionLabel('Pengingat & keamanan'),
+              _Group(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.notifications_active_outlined),
+                    title: const Text('Pengingat tenggat otomatis'),
+                    subtitle: const Text('Notifikasi lokal dipasang otomatis pada H-3 dan H-1.'),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        final ok = await ref.read(reminderServiceProvider).initialize();
+                        if (!context.mounted) return;
+                        showAppSnack(
+                          context,
+                          ok
+                              ? 'Notifikasi lokal aktif untuk pengingat H-3 dan H-1.'
+                              : 'Notifikasi tidak tersedia di perangkat ini.',
+                        );
+                      },
+                      child: const Text('Periksa'),
+                    ),
                   ),
-                ),
-                const Divider(indent: 16, endIndent: 16),
-                ListTile(
-                  leading: Icon(Icons.delete_forever_outlined, color: scheme.error),
-                  title: Text('Hapus semua data', style: TextStyle(color: scheme.error)),
-                  subtitle: const Text('Tugas, kelompok, pengingat, dan akun Moodle di HP ini.'),
-                  onTap: () => _confirmWipeAllData(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 28),
-            Center(
-              child: Text(
-                'Acikiwir Tasks · versi 0.1.0',
-                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  const Divider(indent: 16, endIndent: 16),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.fingerprint_rounded),
+                    title: const Text('Kunci aplikasi'),
+                    subtitle: const Text('Minta PIN, pola, atau sidik jari saat membuka.'),
+                    value: _lockEnabled,
+                    onChanged: _togglingLock ? null : _toggleAppLock,
+                  ),
+                ],
               ),
-            ),
-          ],
+              const SectionLabel('Data & privasi'),
+              _Group(
+                children: [
+                  const ListTile(
+                    leading: Icon(Icons.phone_android_rounded),
+                    title: Text('Tugas pribadi hanya di HP ini'),
+                    subtitle: Text(
+                      'Disimpan terenkripsi dan tidak pernah dikirim ke server.',
+                    ),
+                  ),
+                  const Divider(indent: 16, endIndent: 16),
+                  ListTile(
+                    leading: Icon(Icons.delete_forever_outlined, color: scheme.error),
+                    title: Text('Hapus semua data', style: TextStyle(color: scheme.error)),
+                    subtitle: const Text('Tugas, kelompok, pengingat, dan akun Moodle di HP ini.'),
+                    onTap: () => _confirmWipeAllData(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 28),
+              Center(
+                child: Text(
+                  'Acikiwir Tasks · versi 0.1.0',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -209,6 +283,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.invalidate(coursesProvider);
     ref.invalidate(moodleAccountProvider);
     ref.invalidate(groupsProvider);
+    ref.invalidate(allGroupTasksProvider);
+    ref.invalidate(activeDaysProvider);
+    ref.invalidate(themeModeProvider);
+    ref.invalidate(savedDisplayNameProvider);
 
     if (mounted) {
       setState(() => _lockEnabled = false);
@@ -305,6 +383,69 @@ class _Group extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: children,
+        ),
+      ),
+    );
+  }
+}
+
+class _LocalOverviewCard extends ConsumerWidget {
+  const _LocalOverviewCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tasks = ref.watch(personalTasksProvider).valueOrNull ?? const [];
+    final courses = ref.watch(coursesProvider).valueOrNull ?? const [];
+    final groups = ref.watch(groupsProvider).valueOrNull ?? const [];
+    final activeDays = ref.watch(activeDaysProvider).valueOrNull ?? 0;
+
+    final openTasks = tasks.where((t) => !t.isCompleted).length;
+
+    Widget stat(IconData icon, String value, String label) {
+      final theme = Theme.of(context);
+      final scheme = theme.colorScheme;
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, size: 18, color: scheme.primary),
+              const SizedBox(height: 6),
+              Text(value, style: theme.textTheme.titleMedium),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              stat(Icons.checklist_rounded, '$openTasks', 'Tugas aktif'),
+              const SizedBox(width: 8),
+              stat(Icons.school_outlined, '${courses.length}', 'Matkul'),
+              const SizedBox(width: 8),
+              stat(Icons.groups_outlined, '${groups.length}', 'Kelompok'),
+              const SizedBox(width: 8),
+              stat(Icons.local_fire_department_outlined, '$activeDays', 'Hari aktif'),
+            ],
+          ),
         ),
       ),
     );

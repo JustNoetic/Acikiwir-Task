@@ -111,6 +111,17 @@ class P2pSyncEngine {
     );
   }
 
+  /// Leaves signaling and closes active peer connections for a group.
+  Future<void> unregisterGroup(TaskGroup group) async {
+    await _signaling.leaveGroupChannel(group.idHash);
+    final keys = _peerConnections.keys
+        .where((k) => k.startsWith('${group.idHash}:'))
+        .toList();
+    for (final k in keys) {
+      await _teardownPeer(k);
+    }
+  }
+
   /// Broadcasts a locally recorded [SyncChange] encrypted with the group's key
   /// to all currently connected WebRTC peers. Peers that are offline get it
   /// from the full change-log exchange when their data channel next opens.
@@ -149,7 +160,7 @@ class P2pSyncEngine {
     }
 
     final existingTasks = await _db.getGroupTasks(group.id, includeDeleted: true);
-    final existingMembers = await _db.getGroupMembers(group.id);
+    final existingMembers = await _db.getGroupMembers(group.id, includeDeleted: true);
     final existingChanges = await _db.getSyncChangesForGroup(group.id);
 
     final tasksById = {for (final t in existingTasks) t.id: t};

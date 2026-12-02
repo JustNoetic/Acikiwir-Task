@@ -141,8 +141,8 @@ class TaskTile extends ConsumerWidget {
                               decorationColor: scheme.onSurfaceVariant,
                             ),
                           ),
-                          if (hasCourse || task.dueAt != null || task.isMoodle) ...[
-                            const SizedBox(height: 4),
+                          if (hasCourse || task.dueAt != null || task.isMoodle || task.notes.isNotEmpty) ...[
+                            const SizedBox(height: 5),
                             Row(
                               children: [
                                 if (task.isMoodle) ...[
@@ -164,6 +164,17 @@ class TaskTile extends ConsumerWidget {
                                       ),
                                     ),
                                   ),
+                                if (task.notes.isNotEmpty) ...[
+                                  const SizedBox(width: 6),
+                                  Tooltip(
+                                    message: 'Ada catatan pribadi',
+                                    child: Icon(
+                                      Icons.sticky_note_2_outlined,
+                                      size: 14,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ],

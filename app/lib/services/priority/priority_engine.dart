@@ -26,7 +26,9 @@ class PriorityEngine {
       final tb = tier(b);
       if (ta != tb) return ta.compareTo(tb);
       if (ta == 1) {
-        final due = b.dueAt!.compareTo(a.dueAt!);
+        final aDue = a.dueAt ?? a.submissionClosesAt ?? a.createdAt;
+        final bDue = b.dueAt ?? b.submissionClosesAt ?? b.createdAt;
+        final due = bDue.compareTo(aDue);
         return due != 0 ? due : a.createdAt.compareTo(b.createdAt);
       }
 

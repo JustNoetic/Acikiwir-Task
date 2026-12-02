@@ -372,7 +372,7 @@ class _SubmissionScreenState extends ConsumerState<SubmissionScreen> {
             ),
           ],
         ),
-        body: _body(context),
+        body: ResponsiveCenter(maxWidth: 760, child: _body(context)),
         bottomNavigationBar: _ctx == null ? null : _bottomBar(context),
       ),
     );
@@ -684,9 +684,13 @@ class _SubmissionScreenState extends ConsumerState<SubmissionScreen> {
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: child,
+        child: ResponsiveCenter(
+          maxWidth: 760,
+          shrinkHeight: true,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: child,
+          ),
         ),
       ),
     );

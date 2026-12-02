@@ -133,6 +133,7 @@ class GroupTask {
     String? description,
     String? assigneeId,
     DateTime? dueAt,
+    bool clearDueAt = false,
     bool? isCompleted,
     DateTime? completedAt,
     bool clearCompletedAt = false,
@@ -146,7 +147,7 @@ class GroupTask {
       title: title ?? this.title,
       description: description ?? this.description,
       assigneeId: assigneeId ?? this.assigneeId,
-      dueAt: dueAt ?? this.dueAt,
+      dueAt: clearDueAt ? null : (dueAt ?? this.dueAt),
       isCompleted: isCompleted ?? this.isCompleted,
       completedAt:
           clearCompletedAt ? null : (completedAt ?? this.completedAt),

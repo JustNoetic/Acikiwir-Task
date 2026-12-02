@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/format/due_format.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/common.dart';
+import 'domain/models/personal_task.dart';
 import 'features/courses/courses_screen.dart';
 import 'features/dashboard/priority_dashboard_screen.dart';
 import 'features/groups/group_board_screen.dart';
@@ -49,21 +51,36 @@ class _AcikiwirAppState extends ConsumerState<AcikiwirApp> {
 
   @override
   Widget build(BuildContext context) {
+    final themeMode = ref.watch(themeModeProvider).valueOrNull ?? ThemeMode.system;
+
     return MaterialApp(
       title: 'Acikiwir Tasks',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: rootMessengerKey,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      themeMode: ThemeMode.system,
+      themeMode: themeMode,
       locale: const Locale('id', 'ID'),
       supportedLocales: const [Locale('id', 'ID'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 250),
+        duration: const Duration(milliseconds: 260),
         child: _buildHome(),
       ),
     );
+  }
+
+  int _urgentTaskCount() {
+    final tasks = ref.watch(personalTasksProvider).valueOrNull;
+    if (tasks == null) return 0;
+    final now = DateTime.now();
+    var count = 0;
+    for (final t in tasks) {
+      if (t.statusAt(now) != TaskStatus.open) continue;
+      final u = DueFormat.urgencyOf(t.dueAt, now: now);
+      if (u == Urgency.overdue || u == Urgency.today) count++;
+    }
+    return count;
   }
 
   Widget _buildHome() {
@@ -75,12 +92,88 @@ class _AcikiwirAppState extends ConsumerState<AcikiwirApp> {
       );
     }
 
-    final screens = [
-      const PriorityDashboardScreen(),
-      const CoursesScreen(),
-      const GroupBoardScreen(),
-      const SettingsScreen(),
+    const screens = [
+      PriorityDashboardScreen(),
+      CoursesScreen(),
+      GroupBoardScreen(),
+      SettingsScreen(),
     ];
+
+    final urgentCount = _urgentTaskCount();
+    final width = MediaQuery.sizeOf(context).width;
+    final useRail = width >= 640;
+    final extendedRail = width >= 1040;
+    final scheme = Theme.of(context).colorScheme;
+
+    Widget badgedChecklistIcon({required bool selected}) {
+      final icon = Icon(selected ? Icons.checklist_rounded : Icons.checklist_rounded);
+      if (urgentCount <= 0) return icon;
+      return Badge.count(
+        count: urgentCount,
+        backgroundColor: scheme.error,
+        textColor: scheme.onError,
+        child: icon,
+      );
+    }
+
+    if (useRail) {
+      return Scaffold(
+        key: const ValueKey('home'),
+        body: Row(
+          children: [
+            NavigationRail(
+              selectedIndex: _tabIndex,
+              extended: extendedRail,
+              minWidth: 80,
+              minExtendedWidth: 220,
+              labelType: extendedRail ? NavigationRailLabelType.none : NavigationRailLabelType.all,
+              leading: Padding(
+                padding: EdgeInsets.fromLTRB(extendedRail ? 16 : 0, 18, extendedRail ? 16 : 0, 20),
+                child: extendedRail
+                    ? Row(
+                        children: [
+                          const BrandMark(size: 38),
+                          const SizedBox(width: 12),
+                          Text(
+                            'Acikiwir',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ],
+                      )
+                    : const BrandMark(size: 40),
+              ),
+              onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+              destinations: [
+                NavigationRailDestination(
+                  icon: badgedChecklistIcon(selected: false),
+                  selectedIcon: badgedChecklistIcon(selected: true),
+                  label: const Text('Tugas'),
+                ),
+                const NavigationRailDestination(
+                  icon: Icon(Icons.school_outlined),
+                  selectedIcon: Icon(Icons.school_rounded),
+                  label: Text('Matkul'),
+                ),
+                const NavigationRailDestination(
+                  icon: Icon(Icons.groups_outlined),
+                  selectedIcon: Icon(Icons.groups_rounded),
+                  label: Text('Kelompok'),
+                ),
+                const NavigationRailDestination(
+                  icon: Icon(Icons.settings_outlined),
+                  selectedIcon: Icon(Icons.settings_rounded),
+                  label: Text('Pengaturan'),
+                ),
+              ],
+            ),
+            VerticalDivider(width: 1, thickness: 1, color: scheme.outlineVariant),
+            Expanded(
+              child: IndexedStack(index: _tabIndex, children: screens),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Scaffold(
       key: const ValueKey('home'),
@@ -88,29 +181,29 @@ class _AcikiwirAppState extends ConsumerState<AcikiwirApp> {
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
           border: Border(
-            top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+            top: BorderSide(color: scheme.outlineVariant),
           ),
         ),
         child: NavigationBar(
           selectedIndex: _tabIndex,
           onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-          destinations: const [
+          destinations: [
             NavigationDestination(
-              icon: Icon(Icons.checklist_rounded),
-              selectedIcon: Icon(Icons.checklist_rounded),
+              icon: badgedChecklistIcon(selected: false),
+              selectedIcon: badgedChecklistIcon(selected: true),
               label: 'Tugas',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.school_outlined),
               selectedIcon: Icon(Icons.school_rounded),
               label: 'Matkul',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.groups_outlined),
               selectedIcon: Icon(Icons.groups_rounded),
               label: 'Kelompok',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.settings_outlined),
               selectedIcon: Icon(Icons.settings_rounded),
               label: 'Pengaturan',
@@ -131,51 +224,68 @@ class _LockScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            children: [
-              const Spacer(flex: 3),
-              const BrandMark(size: 80),
-              const SizedBox(height: 20),
-              Text('Acikiwir Tasks', style: theme.textTheme.headlineSmall),
-              const SizedBox(height: 6),
-              Text(
-                checking ? 'Membuka catatanmu…' : 'Catatanmu terkunci',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const Spacer(flex: 2),
-              SizedBox(
-                height: 56,
-                child: checking
-                    ? const Center(
-                        child: SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2.5),
-                        ),
-                      )
-                    : SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: onUnlock,
-                          icon: const Icon(Icons.fingerprint_rounded),
-                          label: const Text('Buka kunci'),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Spacer(flex: 3),
+                  const BrandMark(size: 84),
+                  const SizedBox(height: 22),
+                  Text('Acikiwir Tasks', style: theme.textTheme.headlineSmall),
+                  const SizedBox(height: 8),
+                  Pill(
+                    icon: checking ? Icons.hourglass_top_rounded : Icons.lock_outline_rounded,
+                    label: checking ? 'Membuka catatanmu…' : 'Catatanmu terkunci',
+                    background: scheme.secondaryContainer,
+                    foreground: scheme.onSecondaryContainer,
+                  ),
+                  const Spacer(flex: 2),
+                  SizedBox(
+                    height: 56,
+                    child: checking
+                        ? const Center(
+                            child: SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2.5),
+                            ),
+                          )
+                        : SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              onPressed: onUnlock,
+                              icon: const Icon(Icons.fingerprint_rounded),
+                              label: const Text('Buka kunci'),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.verified_user_outlined, size: 15, color: scheme.onSurfaceVariant),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'Data tersimpan terenkripsi di HP ini',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
+                    ],
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                'Data tersimpan terenkripsi di HP ini',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

@@ -75,18 +75,49 @@ class CourseStats {
   }
 }
 
-class CoursesScreen extends ConsumerWidget {
+class CoursesScreen extends ConsumerStatefulWidget {
   const CoursesScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CoursesScreen> createState() => _CoursesScreenState();
+}
+
+class _CoursesScreenState extends ConsumerState<CoursesScreen> {
+  bool _showSearch = false;
+  bool _showInactive = false;
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _search.addListener(() {
+      final next = _search.text.trim().toLowerCase();
+      if (next != _query) setState(() => _query = next);
+    });
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  bool _matches(Course c) {
+    if (_query.isEmpty) return true;
+    return c.name.toLowerCase().contains(_query) ||
+        c.shortName.toLowerCase().contains(_query);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final coursesAsync = ref.watch(coursesProvider);
     final courses = coursesAsync.valueOrNull;
     final tasks = ref.watch(personalTasksProvider).valueOrNull ?? const [];
     final account = ref.watch(moodleAccountProvider).valueOrNull;
     final stats = CourseStats.of(tasks);
 
-    final active = [...?courses?.where((c) => c.isActive)]
+    final active = [...?courses?.where((c) => c.isActive && _matches(c))]
       ..sort((a, b) {
         // Courses with something due soonest first, then by name.
         final da = stats[a.id]?.nextDue;
@@ -96,7 +127,8 @@ class CoursesScreen extends ConsumerWidget {
         if (db != null) return 1;
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
-    final inactive = [...?courses?.where((c) => !c.isActive)];
+    final inactive = [...?courses?.where((c) => !c.isActive && _matches(c))];
+    final allActiveCount = courses?.where((c) => c.isActive).length ?? 0;
 
     Widget body;
     if (courses == null) {
@@ -108,64 +140,140 @@ class CoursesScreen extends ConsumerWidget {
             )
           : const Center(child: CircularProgressIndicator());
     } else {
-      body = RefreshIndicator(
-        onRefresh: () async {
-          if (account != null) await syncMoodleWithFeedback(context, ref);
-        },
-        notificationPredicate: (_) => account != null,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            const SliverToBoxAdapter(child: _Header()),
-            SliverToBoxAdapter(child: _MoodleStrip(account: account)),
-            if (courses.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: EmptyState(
-                  icon: Icons.school_outlined,
-                  title: 'Belum ada matkul',
-                  message: account == null
-                      ? 'Hubungkan Moodle untuk mengambil matkul semester ini, '
-                          'atau tambahkan sendiri.'
-                      : 'Moodle belum menampilkan matkul yang sedang berjalan. '
-                          'Kamu tetap bisa menambahkannya sendiri.',
-                  actions: [
-                    OutlinedButton.icon(
-                      onPressed: () => showCourseNameSheet(context, ref),
-                      icon: const Icon(Icons.add_rounded),
-                      label: const Text('Tambah manual'),
-                    ),
-                  ],
-                ),
-              )
-            else ...[
-              SliverToBoxAdapter(
-                child: SectionLabel('Semester ini', count: active.length),
-              ),
-              SliverList.builder(
-                itemCount: active.length,
-                itemBuilder: (context, i) =>
-                    _CourseCard(course: active[i], stats: stats[active[i].id]),
-              ),
-              if (inactive.isNotEmpty) ...[
+      body = LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 680 ? 2 : 1;
+          return RefreshIndicator(
+            onRefresh: () async {
+              if (account != null) await syncMoodleWithFeedback(context, ref);
+            },
+            notificationPredicate: (_) => account != null,
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
                 SliverToBoxAdapter(
-                  child: SectionLabel('Sudah tidak aktif', count: inactive.length),
+                  child: _Header(
+                    canSearch: courses.length >= 4,
+                    searchOpen: _showSearch,
+                    onToggleSearch: () {
+                      setState(() {
+                        _showSearch = !_showSearch;
+                        if (!_showSearch) _search.clear();
+                      });
+                    },
+                  ),
                 ),
-                SliverList.builder(
-                  itemCount: inactive.length,
-                  itemBuilder: (context, i) =>
-                      _CourseCard(course: inactive[i], stats: stats[inactive[i].id]),
+                SliverToBoxAdapter(
+                  child: AnimatedCollapsible(
+                    expanded: _showSearch,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: TextField(
+                        controller: _search,
+                        autofocus: true,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          hintText: 'Cari mata kuliah…',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: _search.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Bersihkan',
+                                  icon: const Icon(Icons.close_rounded),
+                                  onPressed: _search.clear,
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
+                SliverToBoxAdapter(child: _MoodleStrip(account: account)),
+                if (courses.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: EmptyState(
+                      icon: Icons.school_outlined,
+                      title: 'Belum ada matkul',
+                      message: account == null
+                          ? 'Hubungkan Moodle untuk mengambil matkul semester ini, '
+                              'atau tambahkan sendiri.'
+                          : 'Moodle belum menampilkan matkul yang sedang berjalan. '
+                              'Kamu tetap bisa menambahkannya sendiri.',
+                      actions: [
+                        OutlinedButton.icon(
+                          onPressed: () => showCourseNameSheet(context, ref),
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Tambah manual'),
+                        ),
+                      ],
+                    ),
+                  )
+                else ...[
+                  if (allActiveCount > 0 && _query.isEmpty)
+                    SliverToBoxAdapter(
+                      child: _SemesterSummary(
+                        activeCourses: allActiveCount,
+                        stats: stats,
+                      ),
+                    ),
+                  if (active.isEmpty && inactive.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: EmptyState(
+                        icon: Icons.search_off_rounded,
+                        title: 'Matkul tidak ditemukan',
+                        message: 'Tidak ada matkul yang cocok dengan "$_query".',
+                        actions: [
+                          FilledButton.tonalIcon(
+                            onPressed: _search.clear,
+                            icon: const Icon(Icons.close_rounded),
+                            label: const Text('Bersihkan pencarian'),
+                          ),
+                        ],
+                      ),
+                    )
+                  else ...[
+                    if (active.isNotEmpty) ...[
+                      SliverToBoxAdapter(
+                        child: SectionLabel('Semester ini', count: active.length),
+                      ),
+                      _CourseGridOrList(
+                        courses: active,
+                        stats: stats,
+                        columns: columns,
+                      ),
+                    ],
+                    if (inactive.isNotEmpty) ...[
+                      SliverToBoxAdapter(
+                        child: SectionLabel(
+                          'Sudah tidak aktif',
+                          count: inactive.length,
+                          expanded: _showInactive || _query.isNotEmpty,
+                          onToggle: () => setState(() => _showInactive = !_showInactive),
+                        ),
+                      ),
+                      if (_showInactive || _query.isNotEmpty)
+                        _CourseGridOrList(
+                          courses: inactive,
+                          stats: stats,
+                          columns: columns,
+                        ),
+                    ],
+                  ],
+                ],
+                const SliverToBoxAdapter(child: SizedBox(height: 104)),
               ],
-            ],
-            const SliverToBoxAdapter(child: SizedBox(height: 104)),
-          ],
-        ),
+            ),
+          );
+        },
       );
     }
 
     return Scaffold(
-      body: SafeArea(bottom: false, child: body),
+      body: SafeArea(
+        bottom: false,
+        child: ResponsiveCenter(maxWidth: 960, child: body),
+      ),
       floatingActionButton: courses == null || courses.isEmpty
           ? null
           : FloatingActionButton.extended(
@@ -177,26 +285,152 @@ class CoursesScreen extends ConsumerWidget {
   }
 }
 
+class _CourseGridOrList extends StatelessWidget {
+  const _CourseGridOrList({
+    required this.courses,
+    required this.stats,
+    required this.columns,
+  });
+
+  final List<Course> courses;
+  final Map<String, CourseStats> stats;
+  final int columns;
+
+  @override
+  Widget build(BuildContext context) {
+    if (columns == 1) {
+      return SliverList.builder(
+        itemCount: courses.length,
+        itemBuilder: (context, i) =>
+            _CourseCard(course: courses[i], stats: stats[courses[i].id]),
+      );
+    }
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      sliver: SliverGrid.builder(
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          mainAxisExtent: 118,
+        ),
+        itemCount: courses.length,
+        itemBuilder: (context, i) => _CourseCard(
+          course: courses[i],
+          stats: stats[courses[i].id],
+          inGrid: true,
+        ),
+      ),
+    );
+  }
+}
+
 class _Header extends StatelessWidget {
-  const _Header();
+  const _Header({
+    required this.canSearch,
+    required this.searchOpen,
+    required this.onToggleSearch,
+  });
+
+  final bool canSearch;
+  final bool searchOpen;
+  final VoidCallback onToggleSearch;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-      child: Column(
+      padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Mata kuliah',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Mata kuliah',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text('Matkul', style: theme.textTheme.headlineMedium),
+              ],
             ),
           ),
-          const SizedBox(height: 2),
-          Text('Matkul', style: theme.textTheme.headlineMedium),
+          if (canSearch)
+            IconButton(
+              tooltip: searchOpen ? 'Tutup pencarian' : 'Cari matkul',
+              icon: Icon(searchOpen ? Icons.search_off_rounded : Icons.search_rounded),
+              onPressed: onToggleSearch,
+            ),
         ],
+      ),
+    );
+  }
+}
+
+class _SemesterSummary extends StatelessWidget {
+  const _SemesterSummary({required this.activeCourses, required this.stats});
+
+  final int activeCourses;
+  final Map<String, CourseStats> stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    var open = 0;
+    var done = 0;
+    var total = 0;
+    for (final s in stats.values) {
+      open += s.open.length;
+      done += s.done.length;
+      total += s.total;
+    }
+    if (total == 0) return const SizedBox.shrink();
+    final progress = done / total;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: scheme.outlineVariant),
+        ),
+        child: Row(
+          children: [
+            ProgressRing(
+              value: progress,
+              size: 44,
+              stroke: 4.5,
+              child: Text(
+                '${(progress * 100).round()}%',
+                style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$activeCourses matkul aktif · $open tugas berjalan',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$done dari $total seluruh tugas & kuis selesai',
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -304,10 +538,15 @@ class _MoodleStrip extends ConsumerWidget {
 }
 
 class _CourseCard extends StatelessWidget {
-  const _CourseCard({required this.course, required this.stats});
+  const _CourseCard({
+    required this.course,
+    required this.stats,
+    this.inGrid = false,
+  });
 
   final Course course;
   final CourseStats? stats;
+  final bool inGrid;
 
   @override
   Widget build(BuildContext context) {
@@ -326,63 +565,82 @@ class _CourseCard extends StatelessWidget {
             ? 'Semua selesai'
             : [if (open > 0) '$open aktif', '$done/$total selesai'].join(' · ');
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-      child: Card(
-        child: InkWell(
-          onTap: () => Navigator.of(context).push(CourseDetailScreen.route(course.id)),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        course.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: course.isActive ? null : scheme.onSurfaceVariant,
+    final card = Card(
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(CourseDetailScreen.route(course.id)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          course.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: course.isActive ? null : scheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          course.isMoodle
-                              ? const SourceBadge.moodle(compact: true)
-                              : const SourceBadge.manual(compact: true),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              summary,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            course.isMoodle
+                                ? const SourceBadge.moodle(compact: true)
+                                : const SourceBadge.manual(compact: true),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                summary,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (next != null) ...[
+                    const SizedBox(width: 12),
+                    Pill(
+                      label: DueFormat.countdown(next),
+                      background: tone.background,
+                      foreground: tone.foreground,
+                    ),
+                  ] else
+                    Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+                ],
+              ),
+              if (total > 0) ...[
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: done / total,
+                    minHeight: 4,
                   ),
                 ),
-                if (next != null) ...[
-                  const SizedBox(width: 12),
-                  Pill(
-                    label: DueFormat.countdown(next),
-                    background: tone.background,
-                    foreground: tone.foreground,
-                  ),
-                ] else
-                  Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
               ],
-            ),
+            ],
           ),
         ),
       ),
+    );
+
+    if (inGrid) return card;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: card,
     );
   }
 }

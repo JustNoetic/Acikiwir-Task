@@ -1,3 +1,4 @@
+import 'package:acikiwir_tasks/domain/models/course.dart';
 import 'package:acikiwir_tasks/domain/models/personal_task.dart';
 import 'package:acikiwir_tasks/services/notifications/reminder_service.dart';
 import 'package:acikiwir_tasks/services/priority/priority_engine.dart';
@@ -120,6 +121,23 @@ void main() {
         engine.insertIntoManualOrder(manual, noDue).last.id,
         'new_nodue',
       );
+    });
+
+    test('sortTasks handles unsubmitted closed assignments with null dueAt', () {
+      final closedNoDue = PersonalTask(
+        id: 'closed_nodue',
+        title: 'Tugas tanpa tenggat tapi tutup',
+        source: ItemSource.moodle,
+        kind: TaskKind.assign,
+        meta: {
+          'cutoffAt': now.subtract(const Duration(days: 1)).toUtc().toIso8601String(),
+        },
+        createdAt: now.subtract(const Duration(days: 3)),
+        updatedAt: now,
+      );
+      final open = makeTask('open', dueAt: now.add(const Duration(days: 2)));
+      final sorted = engine.sortTasks([closedNoDue, open], now: now);
+      expect(sorted.map((t) => t.id).toList(), ['open', 'closed_nodue']);
     });
   });
 }

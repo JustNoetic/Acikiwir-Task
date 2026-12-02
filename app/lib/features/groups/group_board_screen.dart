@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/format/due_format.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/models/group.dart';
@@ -23,51 +24,74 @@ class GroupBoardScreen extends ConsumerWidget {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: groups == null
-            ? (groupsAsync.hasError
-                ? ErrorState(
-                    title: 'Kelompok gagal dimuat',
-                    error: groupsAsync.error!,
-                    onRetry: () => ref.invalidate(groupsProvider),
-                  )
-                : const Center(child: CircularProgressIndicator()))
-            : CustomScrollView(
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: _Header(onJoin: () => showJoinGroupSheet(context)),
-                  ),
-                  if (groups.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: EmptyState(
-                        icon: Icons.diversity_3_rounded,
-                        title: 'Belum ada kelompok',
-                        message:
-                            'Bagi tugas kelompok dan pantau progresnya bareng. '
-                            'Data tersinkron langsung antar HP anggota.',
-                        actions: [
-                          OutlinedButton.icon(
-                            onPressed: () => showJoinGroupSheet(context),
-                            icon: const Icon(Icons.login_rounded),
-                            label: const Text('Gabung pakai kode'),
+        child: ResponsiveCenter(
+          maxWidth: 960,
+          child: groups == null
+              ? (groupsAsync.hasError
+                  ? ErrorState(
+                      title: 'Kelompok gagal dimuat',
+                      error: groupsAsync.error!,
+                      onRetry: () => ref.invalidate(groupsProvider),
+                    )
+                  : const Center(child: CircularProgressIndicator()))
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final columns = constraints.maxWidth >= 680 ? 2 : 1;
+                    return CustomScrollView(
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: _Header(onJoin: () => showJoinGroupSheet(context)),
+                        ),
+                        if (groups.isEmpty)
+                          SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: EmptyState(
+                              icon: Icons.diversity_3_rounded,
+                              title: 'Belum ada kelompok',
+                              message:
+                                  'Bagi tugas kelompok dan pantau progresnya bareng. '
+                                  'Data tersinkron langsung antar HP anggota.',
+                              actions: [
+                                OutlinedButton.icon(
+                                  onPressed: () => showJoinGroupSheet(context),
+                                  icon: const Icon(Icons.login_rounded),
+                                  label: const Text('Gabung pakai kode'),
+                                ),
+                                FilledButton.icon(
+                                  onPressed: () => _create(context, ref),
+                                  icon: const Icon(Icons.add_rounded),
+                                  label: const Text('Buat kelompok'),
+                                ),
+                              ],
+                            ),
+                          )
+                        else if (columns == 1) ...[
+                          SliverList.builder(
+                            itemCount: groups.length,
+                            itemBuilder: (context, i) => _GroupCard(group: groups[i]),
                           ),
-                          FilledButton.icon(
-                            onPressed: () => _create(context, ref),
-                            icon: const Icon(Icons.add_rounded),
-                            label: const Text('Buat kelompok'),
+                          const SliverToBoxAdapter(child: SizedBox(height: 104)),
+                        ] else ...[
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 104),
+                            sliver: SliverGrid.builder(
+                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 12,
+                                mainAxisExtent: 112,
+                              ),
+                              itemCount: groups.length,
+                              itemBuilder: (context, i) =>
+                                  _GroupCard(group: groups[i], inGrid: true),
+                            ),
                           ),
                         ],
-                      ),
-                    )
-                  else ...[
-                    SliverList.builder(
-                      itemCount: groups.length,
-                      itemBuilder: (context, i) => _GroupCard(group: groups[i]),
-                    ),
-                    const SliverToBoxAdapter(child: SizedBox(height: 104)),
-                  ],
-                ],
-              ),
+                      ],
+                    );
+                  },
+                ),
+        ),
       ),
       floatingActionButton: groups == null || groups.isEmpty
           ? null
@@ -111,30 +135,39 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final syncLabel = AppConfig.isSupabaseConfigured
+        ? 'Sinkron P2P · Wi-Fi & internet'
+        : 'Sinkron P2P · Wi-Fi lokal';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Sinkron langsung antar HP',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      syncLabel,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text('Kelompok', style: theme.textTheme.headlineMedium),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text('Kelompok', style: theme.textTheme.headlineMedium),
-              ],
-            ),
-          ),
-          TextButton.icon(
-            onPressed: onJoin,
-            icon: const Icon(Icons.login_rounded),
-            label: const Text('Gabung'),
+              ),
+              TextButton.icon(
+                onPressed: onJoin,
+                icon: const Icon(Icons.login_rounded),
+                label: const Text('Gabung'),
+              ),
+            ],
           ),
         ],
       ),
@@ -143,9 +176,10 @@ class _Header extends StatelessWidget {
 }
 
 class _GroupCard extends ConsumerWidget {
-  const _GroupCard({required this.group});
+  const _GroupCard({required this.group, this.inGrid = false});
 
   final TaskGroup group;
+  final bool inGrid;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -171,61 +205,65 @@ class _GroupCard extends ConsumerWidget {
       subtitle = '$done dari ${tasks.length} tugas selesai';
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      child: Card(
-        child: InkWell(
-          onTap: () => Navigator.of(context).push(GroupDetailScreen.route(group.id)),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                ProgressRing(
-                  value: progress,
-                  size: 54,
-                  child: Text(
-                    '${(progress * 100).round()}%',
-                    style: theme.textTheme.labelMedium,
-                  ),
+    final card = Card(
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(GroupDetailScreen.route(group.id)),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              ProgressRing(
+                value: progress,
+                size: 54,
+                child: Text(
+                  '${(progress * 100).round()}%',
+                  style: theme.textTheme.labelMedium,
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      group.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (upcoming.isNotEmpty) ...[
+                      const SizedBox(height: 6),
                       Text(
-                        group.name,
+                        'Berikutnya: ${upcoming.first.title} · '
+                        '${DueFormat.countdown(upcoming.first.dueAt)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium,
+                        style: theme.textTheme.bodySmall,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                      if (upcoming.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          'Berikutnya: ${upcoming.first.title} · '
-                          '${DueFormat.countdown(upcoming.first.dueAt)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
                     ],
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                AvatarStack(names: [for (final m in members) m.displayName], max: 3),
-              ],
-            ),
+              ),
+              const SizedBox(width: 12),
+              AvatarStack(names: [for (final m in members) m.displayName], max: 3),
+            ],
           ),
         ),
       ),
+    );
+
+    if (inGrid) return card;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: card,
     );
   }
 }
@@ -246,6 +284,8 @@ class _CreateGroupSheetState extends ConsumerState<_CreateGroupSheet> {
   void initState() {
     super.initState();
     _name.addListener(() => setState(() {}));
+    final prefill = ref.read(savedDisplayNameProvider).valueOrNull ?? '';
+    if (prefill.isNotEmpty) _you.text = prefill;
   }
 
   @override
@@ -331,6 +371,8 @@ class _JoinGroupSheetState extends ConsumerState<_JoinGroupSheet> {
   void initState() {
     super.initState();
     _code.addListener(_validate);
+    final prefill = ref.read(savedDisplayNameProvider).valueOrNull ?? '';
+    if (prefill.isNotEmpty) _you.text = prefill;
   }
 
   @override
