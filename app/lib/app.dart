@@ -8,7 +8,6 @@ import 'core/widgets/common.dart';
 import 'domain/models/personal_task.dart';
 import 'features/courses/courses_screen.dart';
 import 'features/dashboard/priority_dashboard_screen.dart';
-import 'features/groups/group_board_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'providers.dart';
 
@@ -95,7 +94,6 @@ class _AcikiwirAppState extends ConsumerState<AcikiwirApp> {
     const screens = [
       PriorityDashboardScreen(),
       CoursesScreen(),
-      GroupBoardScreen(),
       SettingsScreen(),
     ];
 
@@ -155,11 +153,6 @@ class _AcikiwirAppState extends ConsumerState<AcikiwirApp> {
                   label: Text('Matkul'),
                 ),
                 const NavigationRailDestination(
-                  icon: Icon(Icons.groups_outlined),
-                  selectedIcon: Icon(Icons.groups_rounded),
-                  label: Text('Kelompok'),
-                ),
-                const NavigationRailDestination(
                   icon: Icon(Icons.settings_outlined),
                   selectedIcon: Icon(Icons.settings_rounded),
                   label: Text('Pengaturan'),
@@ -197,11 +190,6 @@ class _AcikiwirAppState extends ConsumerState<AcikiwirApp> {
               icon: Icon(Icons.school_outlined),
               selectedIcon: Icon(Icons.school_rounded),
               label: 'Matkul',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.groups_outlined),
-              selectedIcon: Icon(Icons.groups_rounded),
-              label: 'Kelompok',
             ),
             const NavigationDestination(
               icon: Icon(Icons.settings_outlined),

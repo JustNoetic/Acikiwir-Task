@@ -2,13 +2,9 @@ import 'package:acikiwir_tasks/app.dart';
 import 'package:acikiwir_tasks/core/security/app_lock_service.dart';
 import 'package:acikiwir_tasks/core/theme/app_theme.dart';
 import 'package:acikiwir_tasks/domain/models/course.dart';
-import 'package:acikiwir_tasks/domain/models/group.dart';
-import 'package:acikiwir_tasks/domain/models/hlc.dart';
 import 'package:acikiwir_tasks/domain/models/personal_task.dart';
 import 'package:acikiwir_tasks/features/courses/courses_screen.dart';
 import 'package:acikiwir_tasks/features/dashboard/priority_dashboard_screen.dart';
-import 'package:acikiwir_tasks/features/groups/group_board_screen.dart';
-import 'package:acikiwir_tasks/features/groups/group_detail_screen.dart';
 import 'package:acikiwir_tasks/features/settings/settings_screen.dart';
 import 'package:acikiwir_tasks/features/tasks/moodle_task_sheet.dart';
 import 'package:acikiwir_tasks/providers.dart';
@@ -67,14 +63,6 @@ class _FakeCourses extends CoursesNotifier {
   Future<List<Course>> build() async => initial;
 }
 
-class _FakeGroups extends GroupsNotifier {
-  _FakeGroups(this.initial);
-  final List<TaskGroup> initial;
-
-  @override
-  Future<List<TaskGroup>> build() async => initial;
-}
-
 class _FakeMoodle extends MoodleAccountNotifier {
   @override
   Future<MoodleAccount?> build() async => null;
@@ -108,7 +96,6 @@ void main() {
   setUpAll(() => initializeDateFormatting('id_ID'));
 
   final now = DateTime.now();
-  final hlc = Hlc(wallTimeMs: now.millisecondsSinceEpoch, counter: 0, nodeId: 'dev1');
 
   final courses = [
     Course(
@@ -178,56 +165,6 @@ void main() {
     ),
   ];
 
-  final group = TaskGroup(
-    id: 'g1',
-    idHash: 'hash-g1',
-    name: 'Kelompok 3 PPL',
-    groupKeyB64: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
-    createdAt: now,
-  );
-
-  final members = [
-    GroupMember(
-      groupId: 'g1',
-      memberId: 'm1',
-      displayName: 'Andi',
-      role: 'creator',
-      joinedAt: now,
-      hlc: hlc,
-    ),
-    GroupMember(
-      groupId: 'g1',
-      memberId: 'm2',
-      displayName: 'Budi',
-      role: 'member',
-      joinedAt: now,
-      hlc: hlc,
-    ),
-  ];
-
-  final groupTasks = [
-    GroupTask(
-      id: 'gt1',
-      groupId: 'g1',
-      title: 'Desain ERD',
-      description: 'Pakai dbdiagram.io',
-      assigneeId: 'm1',
-      dueAt: DateTime(now.year, now.month, now.day, 23, 59),
-      hlc: hlc,
-      updatedBy: 'm1',
-    ),
-    GroupTask(
-      id: 'gt2',
-      groupId: 'g1',
-      title: 'Susun Slide Presentasi',
-      assigneeId: 'm2',
-      isCompleted: true,
-      completedAt: now,
-      hlc: hlc,
-      updatedBy: 'm2',
-    ),
-  ];
-
   Widget buildScope(
     Widget child, {
     _FakeTasks? tasksNotifier,
@@ -239,14 +176,9 @@ void main() {
       overrides: [
         personalTasksProvider.overrideWith(() => tNotifier),
         coursesProvider.overrideWith(() => _FakeCourses(courses)),
-        groupsProvider.overrideWith(() => _FakeGroups([group])),
-        groupMembersProvider('g1').overrideWith((ref) async => members),
-        groupTasksProvider('g1').overrideWith((ref) async => groupTasks),
-        allGroupTasksProvider.overrideWith((ref) async => [(group, groupTasks.first)]),
         moodleAccountProvider.overrideWith(_FakeMoodle.new),
         activeDaysProvider.overrideWith((ref) async => 7),
         themeModeProvider.overrideWith(() => thNotifier),
-        savedDisplayNameProvider.overrideWith((ref) async => 'Andi'),
         appLockServiceProvider.overrideWithValue(_FakeLockService()),
       ],
       child: MaterialApp(
@@ -272,7 +204,6 @@ void main() {
     expect(find.text('Titik menandakan tenggat tugas'), findsOneWidget);
     expect(find.text('Jadwalkan'), findsOneWidget);
     expect(find.text('Laporan Normalisasi'), findsOneWidget);
-    expect(find.text('Desain ERD'), findsOneWidget);
 
     await tester.tap(find.text('Minggu'));
     await tester.pumpAndSettle();
@@ -359,28 +290,6 @@ void main() {
     expect(tasksNotifier.lastUpdatedNotes, 'Cek rubrik penilaian');
   });
 
-  testWidgets('group board & detail render tasks, member filter, and task editor sheet',
-      (tester) async {
-    tester.view.physicalSize = const Size(360 * 3, 760 * 3);
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(buildScope(const GroupBoardScreen()));
-    await tester.pumpAndSettle();
-    expect(find.text('Kelompok 3 PPL'), findsOneWidget);
-    expect(find.text('1 dari 2 tugas selesai'), findsOneWidget);
-
-    await tester.pumpWidget(buildScope(const GroupDetailScreen(groupId: 'g1')));
-    await tester.pumpAndSettle();
-    expect(find.text('Desain ERD'), findsOneWidget);
-    expect(find.text('Susun Slide Presentasi'), findsOneWidget);
-
-    await tester.tap(find.text('Desain ERD'));
-    await tester.pumpAndSettle();
-    expect(find.text('Ubah tugas kelompok'), findsOneWidget);
-    expect(find.text('Simpan perubahan'), findsOneWidget);
-  });
-
   testWidgets('settings screen changes theme mode and displays local summary', (tester) async {
     tester.view.physicalSize = const Size(360 * 3, 760 * 3);
     tester.view.devicePixelRatio = 3;
@@ -409,14 +318,9 @@ void main() {
       overrides: [
         personalTasksProvider.overrideWith(() => notifier),
         coursesProvider.overrideWith(() => _FakeCourses(courses)),
-        groupsProvider.overrideWith(() => _FakeGroups([group])),
-        groupMembersProvider('g1').overrideWith((ref) async => members),
-        groupTasksProvider('g1').overrideWith((ref) async => groupTasks),
-        allGroupTasksProvider.overrideWith((ref) async => [(group, groupTasks.first)]),
         moodleAccountProvider.overrideWith(_FakeMoodle.new),
         activeDaysProvider.overrideWith((ref) async => 7),
         themeModeProvider.overrideWith(() => themeNotifier),
-        savedDisplayNameProvider.overrideWith((ref) async => 'Andi'),
         appLockServiceProvider.overrideWithValue(_FakeLockService()),
       ],
       child: const AcikiwirApp(),

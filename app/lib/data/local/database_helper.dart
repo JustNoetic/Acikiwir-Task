@@ -9,14 +9,11 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/security/app_lock_service.dart';
 import '../../domain/models/course.dart';
-import '../../domain/models/group.dart';
-import '../../domain/models/hlc.dart';
 import '../../domain/models/personal_task.dart';
-import '../../domain/models/sync_change.dart';
 
 /// Encrypted SQLCipher local database (Basis Data Lokal).
-/// Stores personal tasks (never synced), group CRDT state, sync change log,
-/// cached signed license token, and local-only active-days KPI metrics.
+/// Stores personal tasks, courses, cached signed license token, and
+/// local-only active-days KPI metrics.
 class DatabaseHelper {
   DatabaseHelper({
     required AppLockService appLockService,
@@ -29,7 +26,7 @@ class DatabaseHelper {
         _databaseDeleter = databaseDeleter;
 
   static const _dbFileName = 'acikiwir_local.db';
-  static const _dbVersion = 3;
+  static const _dbVersion = 4;
 
   final AppLockService _appLockService;
   final Future<String> Function()? _pathResolver;
@@ -95,6 +92,7 @@ class DatabaseHelper {
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await migrateToV2(db);
         if (oldVersion < 3) await migrateToV3(db);
+        if (oldVersion < 4) await migrateToV4(db);
       },
     );
   }
@@ -195,67 +193,6 @@ class DatabaseHelper {
     ''');
 
     await db.execute('''
-      CREATE TABLE groups (
-        id TEXT PRIMARY KEY,
-        id_hash TEXT NOT NULL,
-        name TEXT NOT NULL,
-        group_key_b64 TEXT NOT NULL,
-        creator_license_token TEXT,
-        created_at TEXT NOT NULL,
-        is_deleted INTEGER NOT NULL DEFAULT 0
-      )
-    ''');
-
-    await db.execute('''
-      CREATE TABLE group_members (
-        group_id TEXT NOT NULL,
-        member_id TEXT NOT NULL,
-        display_name TEXT NOT NULL,
-        role TEXT NOT NULL,
-        joined_at TEXT NOT NULL,
-        hlc TEXT NOT NULL,
-        is_deleted INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (group_id, member_id),
-        FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE
-      )
-    ''');
-
-    await db.execute('''
-      CREATE TABLE group_tasks (
-        id TEXT PRIMARY KEY,
-        group_id TEXT NOT NULL,
-        title TEXT NOT NULL,
-        description TEXT NOT NULL DEFAULT '',
-        assignee_id TEXT NOT NULL DEFAULT '',
-        due_at TEXT,
-        is_completed INTEGER NOT NULL DEFAULT 0,
-        completed_at TEXT,
-        hlc TEXT NOT NULL,
-        is_deleted INTEGER NOT NULL DEFAULT 0,
-        updated_by TEXT NOT NULL,
-        FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE
-      )
-    ''');
-
-    await db.execute('''
-      CREATE TABLE sync_change_log (
-        change_id TEXT PRIMARY KEY,
-        group_id TEXT NOT NULL,
-        entity_type TEXT NOT NULL,
-        entity_id TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        hlc TEXT NOT NULL,
-        is_tombstone INTEGER NOT NULL DEFAULT 0,
-        origin_device_hash TEXT NOT NULL
-      )
-    ''');
-
-    await db.execute('''
-      CREATE INDEX idx_sync_change_log_group_hlc
-      ON sync_change_log (group_id, hlc)
-    ''');
-
-    await db.execute('''
       CREATE TABLE license_cache (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         raw_token TEXT NOT NULL,
@@ -278,6 +215,15 @@ class DatabaseHelper {
     await db.execute("ALTER TABLE personal_tasks ADD COLUMN kind TEXT NOT NULL DEFAULT 'task'");
     await db.execute("ALTER TABLE personal_tasks ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'");
     await db.execute("UPDATE personal_tasks SET kind = 'assign' WHERE source = 'moodle'");
+  }
+
+  /// v4: drop legacy group and P2P sync tables.
+  @visibleForTesting
+  static Future<void> migrateToV4(DatabaseExecutor db) async {
+    await db.execute('DROP TABLE IF EXISTS sync_change_log');
+    await db.execute('DROP TABLE IF EXISTS group_tasks');
+    await db.execute('DROP TABLE IF EXISTS group_members');
+    await db.execute('DROP TABLE IF EXISTS groups');
   }
 
   // ---- Personal Tasks (Strictly Local) ----
@@ -458,190 +404,6 @@ class DatabaseHelper {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
-  }
-
-  // ---- Groups, Members & Group Tasks ----
-
-  Future<List<TaskGroup>> getGroups() async {
-    final db = await database;
-    final rows = await db.query(
-      'groups',
-      where: 'is_deleted = 0',
-      orderBy: 'created_at DESC',
-    );
-    return rows.map(TaskGroup.fromMap).toList();
-  }
-
-  Future<TaskGroup?> getGroupByIdHash(String idHash) async {
-    final db = await database;
-    final rows = await db.query(
-      'groups',
-      where: 'id_hash = ? AND is_deleted = 0',
-      whereArgs: [idHash],
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    return TaskGroup.fromMap(rows.first);
-  }
-
-  Future<void> upsertGroup(TaskGroup group) async {
-    final db = await database;
-    await db.insert(
-      'groups',
-      group.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-
-  Future<void> renameGroup(String groupId, String name) async {
-    final db = await database;
-    await db.update(
-      'groups',
-      {'name': name.trim()},
-      where: 'id = ?',
-      whereArgs: [groupId],
-    );
-  }
-
-  Future<void> softDeleteGroup(String groupId) async {
-    final db = await database;
-    await db.update(
-      'groups',
-      {'is_deleted': 1},
-      where: 'id = ?',
-      whereArgs: [groupId],
-    );
-  }
-
-  Future<List<GroupMember>> getGroupMembers(
-    String groupId, {
-    bool includeDeleted = false,
-  }) async {
-    final db = await database;
-    final rows = await db.query(
-      'group_members',
-      where: includeDeleted ? 'group_id = ?' : 'group_id = ? AND is_deleted = 0',
-      whereArgs: [groupId],
-    );
-    return rows.map(GroupMember.fromMap).toList();
-  }
-
-  Future<GroupMember?> getGroupMember(String groupId, String memberId) async {
-    final db = await database;
-    final rows = await db.query(
-      'group_members',
-      where: 'group_id = ? AND member_id = ?',
-      whereArgs: [groupId, memberId],
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    return GroupMember.fromMap(rows.first);
-  }
-
-  Future<void> upsertGroupMember(GroupMember member) async {
-    final db = await database;
-    await db.insert(
-      'group_members',
-      member.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-
-  Future<List<GroupTask>> getGroupTasks(
-    String groupId, {
-    bool includeDeleted = false,
-  }) async {
-    final db = await database;
-    final rows = await db.query(
-      'group_tasks',
-      where: includeDeleted ? 'group_id = ?' : 'group_id = ? AND is_deleted = 0',
-      whereArgs: [groupId],
-    );
-    return rows.map(GroupTask.fromMap).toList();
-  }
-
-  Future<GroupTask?> getGroupTaskById(String id) async {
-    final db = await database;
-    final rows = await db.query(
-      'group_tasks',
-      where: 'id = ?',
-      whereArgs: [id],
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    return GroupTask.fromMap(rows.first);
-  }
-
-  Future<void> upsertGroupTask(GroupTask task) async {
-    final db = await database;
-    await db.insert(
-      'group_tasks',
-      task.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-
-  /// Every active (non-deleted) task across all active groups.
-  Future<List<GroupTask>> getAllActiveGroupTasks() async {
-    final db = await database;
-    final rows = await db.rawQuery('''
-      SELECT gt.* FROM group_tasks gt
-      INNER JOIN groups g ON g.id = gt.group_id
-      WHERE gt.is_deleted = 0 AND g.is_deleted = 0
-    ''');
-    return rows.map(GroupTask.fromMap).toList();
-  }
-
-  // ---- CRDT Sync Change Log ----
-
-  Future<bool> hasChange(String changeId) async {
-    final db = await database;
-    final rows = await db.query(
-      'sync_change_log',
-      columns: ['change_id'],
-      where: 'change_id = ?',
-      whereArgs: [changeId],
-      limit: 1,
-    );
-    return rows.isNotEmpty;
-  }
-
-  Future<void> recordSyncChange(SyncChange change) async {
-    final db = await database;
-    await db.insert(
-      'sync_change_log',
-      change.toDbMap(),
-      conflictAlgorithm: ConflictAlgorithm.ignore,
-    );
-  }
-
-  Future<List<SyncChange>> getSyncChangesForGroup(
-    String groupId, {
-    String? afterHlc,
-  }) async {
-    final db = await database;
-    final rows = await db.query(
-      'sync_change_log',
-      where: afterHlc == null ? 'group_id = ?' : 'group_id = ? AND hlc > ?',
-      whereArgs: afterHlc == null ? [groupId] : [groupId, afterHlc],
-      orderBy: 'hlc ASC',
-    );
-    return rows.map(SyncChange.fromDbMap).toList();
-  }
-
-  /// Newest HLC in the change log, used to restore [HlcClock] after a restart.
-  /// The canonical HLC string (fixed-width ms and counter) sorts correctly
-  /// as text.
-  Future<Hlc?> getLatestHlc() async {
-    final db = await database;
-    final rows = await db.query(
-      'sync_change_log',
-      columns: ['hlc'],
-      orderBy: 'hlc DESC',
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    return Hlc.parse(rows.first['hlc'] as String);
   }
 
   // ---- License Cache ----

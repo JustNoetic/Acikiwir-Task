@@ -1,12 +1,10 @@
 import 'package:acikiwir_tasks/core/format/due_format.dart';
 import 'package:acikiwir_tasks/core/theme/app_theme.dart';
 import 'package:acikiwir_tasks/domain/models/course.dart';
-import 'package:acikiwir_tasks/domain/models/group.dart';
 import 'package:acikiwir_tasks/domain/models/personal_task.dart';
 import 'package:acikiwir_tasks/features/courses/course_detail_screen.dart';
 import 'package:acikiwir_tasks/features/courses/courses_screen.dart';
 import 'package:acikiwir_tasks/features/dashboard/priority_dashboard_screen.dart';
-import 'package:acikiwir_tasks/features/groups/group_board_screen.dart';
 import 'package:acikiwir_tasks/features/moodle/submission_screen.dart';
 import 'package:acikiwir_tasks/features/settings/settings_screen.dart';
 import 'package:acikiwir_tasks/features/tasks/moodle_task_sheet.dart';
@@ -25,11 +23,6 @@ class _FakeTasks extends PersonalTasksNotifier {
 
   @override
   Future<List<PersonalTask>> build() async => tasks;
-}
-
-class _FakeGroups extends GroupsNotifier {
-  @override
-  Future<List<TaskGroup>> build() async => const [];
 }
 
 class _FakeCourses extends CoursesNotifier {
@@ -244,7 +237,6 @@ void main() {
             moodleAccountProvider.overrideWith(() => _FakeMoodle(moodle)),
             personalTasksProvider.overrideWith(() => _FakeTasks(tasks)),
             activeDaysProvider.overrideWith((ref) async => 12),
-            groupsProvider.overrideWith(_FakeGroups.new),
             moodleSubmissionServiceProvider.overrideWithValue(submissions ?? _FakeSubmissions()),
           ],
           child: MaterialApp(theme: theme, home: screen),
@@ -385,12 +377,6 @@ void main() {
         await tester.tap(find.byTooltip('Hapus kiriman'));
         await tester.pumpAndSettle();
         expect(find.text('Hapus kiriman?'), findsOneWidget);
-      });
-
-      testWidgets('groups empty state ($name)', (tester) async {
-        await tester.pumpWidget(app(const GroupBoardScreen(), theme));
-        await tester.pumpAndSettle();
-        expect(find.text('Belum ada kelompok'), findsOneWidget);
       });
 
       testWidgets('settings ($name)', (tester) async {

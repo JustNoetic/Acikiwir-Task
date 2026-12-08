@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -11,10 +9,8 @@ import 'core/crypto/crypto_service.dart';
 import 'core/security/app_lock_service.dart';
 import 'data/local/database_helper.dart';
 import 'domain/models/course.dart';
-import 'domain/models/group.dart';
 import 'domain/models/license_state.dart';
 import 'domain/models/personal_task.dart';
-import 'domain/models/sync_change.dart';
 import 'services/license/license_client.dart';
 import 'services/moodle/moodle_account_store.dart';
 import 'services/moodle/moodle_client.dart';
@@ -22,10 +18,6 @@ import 'services/moodle/moodle_session.dart';
 import 'services/moodle/moodle_sync_service.dart';
 import 'services/notifications/reminder_service.dart';
 import 'services/priority/priority_engine.dart';
-import 'services/sync/crdt_merger.dart';
-import 'services/sync/hlc_clock.dart';
-import 'services/sync/p2p_sync_engine.dart';
-import 'services/sync/signaling_service.dart';
 
 final cryptoServiceProvider = Provider<CryptoService>((ref) => CryptoService());
 
@@ -62,35 +54,6 @@ final licenseClientProvider = Provider<LicenseClient>(
     supabase: ref.watch(supabaseClientProvider),
   ),
 );
-
-final crdtMergerProvider = Provider<CrdtMerger>((ref) => const CrdtMerger());
-
-/// Single device-wide HLC; every local group mutation takes its timestamp
-/// from here so it orders after everything this device has seen.
-final hlcClockProvider = Provider<HlcClock>((ref) {
-  final lock = ref.watch(appLockServiceProvider);
-  final db = ref.watch(databaseHelperProvider);
-  return HlcClock(nodeId: lock.getDeviceIdHash, loadLatest: db.getLatestHlc);
-});
-
-final signalingServiceProvider = Provider<SignalingService>((ref) {
-  final service = SignalingService(supabase: ref.watch(supabaseClientProvider));
-  ref.onDispose(service.dispose);
-  return service;
-});
-
-final p2pSyncEngineProvider = Provider<P2pSyncEngine>((ref) {
-  final engine = P2pSyncEngine(
-    db: ref.watch(databaseHelperProvider),
-    crypto: ref.watch(cryptoServiceProvider),
-    appLockService: ref.watch(appLockServiceProvider),
-    signaling: ref.watch(signalingServiceProvider),
-    clock: ref.watch(hlcClockProvider),
-    crdtMerger: ref.watch(crdtMergerProvider),
-  );
-  ref.onDispose(engine.dispose);
-  return engine;
-});
 
 final personalTasksProvider =
     AsyncNotifierProvider<PersonalTasksNotifier, List<PersonalTask>>(
@@ -496,36 +459,6 @@ final activeDaysProvider = FutureProvider<int>((ref) async {
   return ref.read(databaseHelperProvider).getActiveDaysCount();
 });
 
-/// Members and tasks of one group; refresh whenever the group list reloads
-/// (local edits and incoming sync both invalidate it).
-final groupMembersProvider =
-    FutureProvider.family<List<GroupMember>, String>((ref, groupId) async {
-  await ref.watch(groupsProvider.future);
-  final members = await ref.read(databaseHelperProvider).getGroupMembers(groupId);
-  return members.where((m) => !m.isDeleted).toList()
-    ..sort((a, b) => a.joinedAt.compareTo(b.joinedAt));
-});
-
-final groupTasksProvider =
-    FutureProvider.family<List<GroupTask>, String>((ref, groupId) async {
-  await ref.watch(groupsProvider.future);
-  final tasks = await ref.read(databaseHelperProvider).getGroupTasks(groupId);
-  return tasks;
-});
-
-/// All active group tasks paired with their group (used in the academic calendar).
-final allGroupTasksProvider =
-    FutureProvider<List<(TaskGroup, GroupTask)>>((ref) async {
-  final groups = await ref.watch(groupsProvider.future);
-  if (groups.isEmpty) return const [];
-  final byId = {for (final g in groups) g.id: g};
-  final tasks = await ref.read(databaseHelperProvider).getAllActiveGroupTasks();
-  return [
-    for (final t in tasks)
-      if (byId.containsKey(t.groupId)) (byId[t.groupId]!, t),
-  ];
-});
-
 /// Persisted theme preference ('system', 'light', 'dark').
 final themeModeProvider =
     AsyncNotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);
@@ -558,16 +491,6 @@ class ThemeModeNotifier extends AsyncNotifier<ThemeMode> {
   }
 }
 
-/// Remembers the user's preferred group display name across groups.
-final savedDisplayNameProvider = FutureProvider<String>((ref) async {
-  try {
-    final saved = await ref.watch(databaseHelperProvider).getMeta('display_name');
-    if (saved != null && saved.trim().isNotEmpty) return saved.trim();
-  } catch (_) {}
-  final moodle = ref.watch(moodleAccountProvider).valueOrNull;
-  return moodle?.fullName.trim() ?? '';
-});
-
 final licenseStateProvider =
     AsyncNotifierProvider<LicenseStateNotifier, LicenseState>(
   LicenseStateNotifier.new,
@@ -591,351 +514,5 @@ class LicenseStateNotifier extends AsyncNotifier<LicenseState> {
   Future<void> refreshLicense() async {
     final client = ref.read(licenseClientProvider);
     state = AsyncData(await client.revalidateIfNeeded());
-  }
-}
-
-final groupsProvider = AsyncNotifierProvider<GroupsNotifier, List<TaskGroup>>(
-  GroupsNotifier.new,
-);
-
-class GroupsNotifier extends AsyncNotifier<List<TaskGroup>> {
-  static const _uuid = Uuid();
-
-  @override
-  Future<List<TaskGroup>> build() async {
-    final db = ref.watch(databaseHelperProvider);
-    final syncEngine = ref.watch(p2pSyncEngineProvider);
-    await syncEngine.start();
-    final sub = syncEngine.onGroupSynced.listen((_) {
-      ref.invalidateSelf();
-    });
-    ref.onDispose(sub.cancel);
-    return db.getGroups();
-  }
-
-  Future<TaskGroup?> createGroup({
-    required String name,
-    required String creatorName,
-  }) async {
-    final db = ref.read(databaseHelperProvider);
-    final crypto = ref.read(cryptoServiceProvider);
-    final lock = ref.read(appLockServiceProvider);
-    final sync = ref.read(p2pSyncEngineProvider);
-
-    final id = _uuid.v4();
-    final group = TaskGroup(
-      id: id,
-      idHash: crypto.sha256Hex(id),
-      name: name.trim(),
-      groupKeyB64: crypto.generateGroupKeyBase64(),
-      creatorLicenseToken: null,
-      createdAt: DateTime.now(),
-    );
-
-    final selfHash = await lock.getDeviceIdHash();
-    final hlc = await ref.read(hlcClockProvider).next();
-    final member = GroupMember(
-      groupId: id,
-      memberId: selfHash,
-      displayName: creatorName.trim().isEmpty ? 'Pembuat Grup' : creatorName.trim(),
-      role: 'creator',
-      joinedAt: DateTime.now(),
-      hlc: hlc,
-    );
-
-    await db.upsertGroup(group);
-    await db.upsertGroupMember(member);
-    if (creatorName.trim().isNotEmpty) {
-      await db.setMeta('display_name', creatorName.trim());
-      ref.invalidate(savedDisplayNameProvider);
-    }
-    final change = SyncChange(
-      changeId: _uuid.v4(),
-      groupId: id,
-      entityType: SyncEntityType.groupMember,
-      entityId: selfHash,
-      payload: member.toMap(),
-      hlc: hlc,
-      originDeviceHash: selfHash,
-    );
-    await db.recordSyncChange(change);
-    await sync.registerGroup(group);
-    ref.invalidateSelf();
-    return group;
-  }
-
-  Future<void> joinGroupFromInvite({
-    required String invitePayload,
-    required String memberName,
-  }) async {
-    final decoded = jsonDecode(invitePayload.trim()) as Map<String, dynamic>;
-    final id = decoded['id'] as String;
-    final name = decoded['name'] as String;
-    final key = decoded['key'] as String;
-    final token = decoded['token'] as String?;
-
-    final db = ref.read(databaseHelperProvider);
-    final crypto = ref.read(cryptoServiceProvider);
-    final lock = ref.read(appLockServiceProvider);
-    final sync = ref.read(p2pSyncEngineProvider);
-
-    final group = TaskGroup(
-      id: id,
-      idHash: crypto.sha256Hex(id),
-      name: name,
-      groupKeyB64: key,
-      creatorLicenseToken: token,
-      createdAt: DateTime.now(),
-    );
-
-    final selfHash = await lock.getDeviceIdHash();
-    final hlc = await ref.read(hlcClockProvider).next();
-    final member = GroupMember(
-      groupId: id,
-      memberId: selfHash,
-      displayName: memberName.trim().isEmpty ? 'Anggota' : memberName.trim(),
-      role: 'member',
-      joinedAt: DateTime.now(),
-      hlc: hlc,
-    );
-
-    await db.upsertGroup(group);
-    await db.upsertGroupMember(member);
-    if (memberName.trim().isNotEmpty) {
-      await db.setMeta('display_name', memberName.trim());
-      ref.invalidate(savedDisplayNameProvider);
-    }
-    final change = SyncChange(
-      changeId: _uuid.v4(),
-      groupId: id,
-      entityType: SyncEntityType.groupMember,
-      entityId: selfHash,
-      payload: member.toMap(),
-      hlc: hlc,
-      originDeviceHash: selfHash,
-    );
-    await db.recordSyncChange(change);
-    await sync.registerGroup(group);
-    await sync.broadcastChange(group, change);
-    ref.invalidateSelf();
-  }
-
-  Future<void> addGroupTask({
-    required TaskGroup group,
-    required String title,
-    String description = '',
-    String assigneeId = '',
-    DateTime? dueAt,
-  }) async {
-    final db = ref.read(databaseHelperProvider);
-    final lock = ref.read(appLockServiceProvider);
-    final sync = ref.read(p2pSyncEngineProvider);
-    final selfHash = await lock.getDeviceIdHash();
-    final hlc = await ref.read(hlcClockProvider).next();
-    final taskId = _uuid.v4();
-
-    final task = GroupTask(
-      id: taskId,
-      groupId: group.id,
-      title: title.trim(),
-      description: description.trim(),
-      assigneeId: assigneeId,
-      dueAt: dueAt,
-      hlc: hlc,
-      updatedBy: selfHash,
-    );
-
-    final change = SyncChange(
-      changeId: _uuid.v4(),
-      groupId: group.id,
-      entityType: SyncEntityType.groupTask,
-      entityId: taskId,
-      payload: task.toMap(),
-      hlc: hlc,
-      originDeviceHash: selfHash,
-    );
-
-    await db.upsertGroupTask(task);
-    await db.recordSyncChange(change);
-    await sync.broadcastChange(group, change);
-    ref.invalidateSelf();
-  }
-
-  Future<void> updateGroupTask({
-    required TaskGroup group,
-    required GroupTask task,
-    required String title,
-    String? description,
-    String? assigneeId,
-    DateTime? dueAt,
-    bool clearDueAt = false,
-  }) async {
-    final db = ref.read(databaseHelperProvider);
-    final lock = ref.read(appLockServiceProvider);
-    final sync = ref.read(p2pSyncEngineProvider);
-    final selfHash = await lock.getDeviceIdHash();
-    final hlc = await ref.read(hlcClockProvider).next();
-
-    final updated = task.copyWith(
-      title: title.trim(),
-      description: description?.trim() ?? task.description,
-      assigneeId: assigneeId ?? task.assigneeId,
-      dueAt: dueAt,
-      clearDueAt: clearDueAt || dueAt == null,
-      hlc: hlc,
-      updatedBy: selfHash,
-    );
-
-    final change = SyncChange(
-      changeId: _uuid.v4(),
-      groupId: group.id,
-      entityType: SyncEntityType.groupTask,
-      entityId: task.id,
-      payload: updated.toMap(),
-      hlc: hlc,
-      originDeviceHash: selfHash,
-    );
-
-    await db.upsertGroupTask(updated);
-    await db.recordSyncChange(change);
-    await sync.broadcastChange(group, change);
-    ref.invalidateSelf();
-  }
-
-  Future<void> deleteGroupTask(TaskGroup group, GroupTask task) async {
-    final db = ref.read(databaseHelperProvider);
-    final lock = ref.read(appLockServiceProvider);
-    final sync = ref.read(p2pSyncEngineProvider);
-    final selfHash = await lock.getDeviceIdHash();
-    final hlc = await ref.read(hlcClockProvider).next();
-
-    final deleted = task.copyWith(
-      isDeleted: true,
-      hlc: hlc,
-      updatedBy: selfHash,
-    );
-
-    final change = SyncChange(
-      changeId: _uuid.v4(),
-      groupId: group.id,
-      entityType: SyncEntityType.groupTask,
-      entityId: task.id,
-      payload: deleted.toMap(),
-      hlc: hlc,
-      isTombstone: true,
-      originDeviceHash: selfHash,
-    );
-
-    await db.upsertGroupTask(deleted);
-    await db.recordSyncChange(change);
-    await sync.broadcastChange(group, change);
-    ref.invalidateSelf();
-  }
-
-  Future<void> toggleGroupTask(TaskGroup group, GroupTask task) async {
-    final db = ref.read(databaseHelperProvider);
-    final lock = ref.read(appLockServiceProvider);
-    final sync = ref.read(p2pSyncEngineProvider);
-    final selfHash = await lock.getDeviceIdHash();
-    final hlc = await ref.read(hlcClockProvider).next();
-    final now = DateTime.now();
-
-    final updated = task.copyWith(
-      isCompleted: !task.isCompleted,
-      completedAt: !task.isCompleted ? now : null,
-      clearCompletedAt: task.isCompleted,
-      hlc: hlc,
-      updatedBy: selfHash,
-    );
-
-    final change = SyncChange(
-      changeId: _uuid.v4(),
-      groupId: group.id,
-      entityType: SyncEntityType.groupTask,
-      entityId: task.id,
-      payload: updated.toMap(),
-      hlc: hlc,
-      originDeviceHash: selfHash,
-    );
-
-    await db.upsertGroupTask(updated);
-    await db.recordSyncChange(change);
-    await sync.broadcastChange(group, change);
-    ref.invalidateSelf();
-  }
-
-  Future<void> renameGroup(TaskGroup group, String name) async {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return;
-    await ref.read(databaseHelperProvider).renameGroup(group.id, trimmed);
-    ref.invalidateSelf();
-  }
-
-  Future<void> leaveOrDeleteGroup(TaskGroup group) async {
-    final db = ref.read(databaseHelperProvider);
-    try {
-      final lock = ref.read(appLockServiceProvider);
-      final sync = ref.read(p2pSyncEngineProvider);
-      final selfHash = await lock.getDeviceIdHash();
-      final member = await db.getGroupMember(group.id, selfHash);
-      if (member != null) {
-        final hlc = await ref.read(hlcClockProvider).next();
-        final tombstone = SyncChange(
-          changeId: _uuid.v4(),
-          groupId: group.id,
-          entityType: SyncEntityType.groupMember,
-          entityId: selfHash,
-          payload: {
-            ...member.toMap(),
-            'is_deleted': 1,
-          },
-          hlc: hlc,
-          isTombstone: true,
-          originDeviceHash: selfHash,
-        );
-        await sync.broadcastChange(group, tombstone);
-      }
-    } catch (_) {
-      // Best-effort peer notification.
-    }
-    try {
-      await ref.read(p2pSyncEngineProvider).unregisterGroup(group);
-    } catch (_) {}
-    await db.softDeleteGroup(group.id);
-    ref.invalidateSelf();
-  }
-
-  /// Sends tombstones for user contributions before wiping local data (DPS v1.1).
-  Future<void> sendWipeTombstonesBestEffort() async {
-    try {
-      final db = ref.read(databaseHelperProvider);
-      final lock = ref.read(appLockServiceProvider);
-      final sync = ref.read(p2pSyncEngineProvider);
-      final selfHash = await lock.getDeviceIdHash();
-      final groups = await db.getGroups();
-
-      for (final group in groups) {
-        final member = await db.getGroupMember(group.id, selfHash);
-        if (member == null) continue;
-        final hlc = await ref.read(hlcClockProvider).next();
-        final tombstoneChange = SyncChange(
-          changeId: _uuid.v4(),
-          groupId: group.id,
-          entityType: SyncEntityType.groupMember,
-          entityId: selfHash,
-          payload: {
-            ...member.toMap(),
-            'display_name': 'Pengguna Terhapus',
-            'is_deleted': 1,
-          },
-          hlc: hlc,
-          isTombstone: true,
-          originDeviceHash: selfHash,
-        );
-        await sync.broadcastChange(group, tombstoneChange);
-      }
-    } catch (_) {
-      // Best-effort: never block local wipe if the DB cannot be opened or peers are offline.
-    }
   }
 }

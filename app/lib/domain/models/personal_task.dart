@@ -111,7 +111,7 @@ class QuizInfo {
 }
 
 /// Personal academic task stored strictly in local encrypted SQLite.
-/// Never transmitted over signaling or P2P channels.
+/// Never leaves the device.
 ///
 /// Tasks imported from Moodle carry [source] = moodle and an [externalId];
 /// their title, deadline and description are refreshed on every sync, while

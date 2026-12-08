@@ -121,9 +121,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               const SectionLabel('Ringkasan lokal'),
               const _LocalOverviewCard(),
               const SectionLabel('Moodle'),
-              const _Group(children: [_MoodleAccountTile()]),
+              const _SettingsSectionCard(children: [_MoodleAccountTile()]),
               const SectionLabel('Tampilan'),
-              _Group(
+              _SettingsSectionCard(
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -172,7 +172,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
               const SectionLabel('Pengingat & keamanan'),
-              _Group(
+              _SettingsSectionCard(
                 children: [
                   ListTile(
                     leading: const Icon(Icons.notifications_active_outlined),
@@ -203,7 +203,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
               const SectionLabel('Data & privasi'),
-              _Group(
+              _SettingsSectionCard(
                 children: [
                   const ListTile(
                     leading: Icon(Icons.phone_android_rounded),
@@ -216,7 +216,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ListTile(
                     leading: Icon(Icons.delete_forever_outlined, color: scheme.error),
                     title: Text('Hapus semua data', style: TextStyle(color: scheme.error)),
-                    subtitle: const Text('Tugas, kelompok, pengingat, dan akun Moodle di HP ini.'),
+                    subtitle: const Text('Tugas, pengingat, dan akun Moodle di HP ini.'),
                     onTap: () => _confirmWipeAllData(context),
                   ),
                 ],
@@ -242,8 +242,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         icon: Icon(Icons.delete_forever_outlined, color: Theme.of(ctx).colorScheme.error),
         title: const Text('Hapus semua data?'),
         content: const Text(
-          'Semua tugas pribadi, kelompok, pengingat, dan akun Moodle di HP ini akan dihapus '
-          'permanen. Anggota kelompok akan diberi tahu saat sinkron berikutnya.',
+          'Semua tugas pribadi, pengingat, dan akun Moodle di HP ini akan dihapus permanen.',
         ),
         actions: [
           TextButton(
@@ -264,7 +263,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     if (confirmed != true || !mounted) return;
 
-    await ref.read(groupsProvider.notifier).sendWipeTombstonesBestEffort();
     await ref.read(licenseClientProvider).revokeCurrentDeviceBestEffort();
     try {
       await ref.read(reminderServiceProvider).cancelAll();
@@ -282,11 +280,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.invalidate(personalTasksProvider);
     ref.invalidate(coursesProvider);
     ref.invalidate(moodleAccountProvider);
-    ref.invalidate(groupsProvider);
-    ref.invalidate(allGroupTasksProvider);
     ref.invalidate(activeDaysProvider);
     ref.invalidate(themeModeProvider);
-    ref.invalidate(savedDisplayNameProvider);
 
     if (mounted) {
       setState(() => _lockEnabled = false);
@@ -370,8 +365,8 @@ class _MoodleAccountTile extends ConsumerWidget {
 }
 
 /// Card wrapper used for each settings section.
-class _Group extends StatelessWidget {
-  const _Group({required this.children});
+class _SettingsSectionCard extends StatelessWidget {
+  const _SettingsSectionCard({required this.children});
 
   final List<Widget> children;
 
@@ -396,7 +391,6 @@ class _LocalOverviewCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tasks = ref.watch(personalTasksProvider).valueOrNull ?? const [];
     final courses = ref.watch(coursesProvider).valueOrNull ?? const [];
-    final groups = ref.watch(groupsProvider).valueOrNull ?? const [];
     final activeDays = ref.watch(activeDaysProvider).valueOrNull ?? 0;
 
     final openTasks = tasks.where((t) => !t.isCompleted).length;
@@ -440,8 +434,6 @@ class _LocalOverviewCard extends ConsumerWidget {
               stat(Icons.checklist_rounded, '$openTasks', 'Tugas aktif'),
               const SizedBox(width: 8),
               stat(Icons.school_outlined, '${courses.length}', 'Matkul'),
-              const SizedBox(width: 8),
-              stat(Icons.groups_outlined, '${groups.length}', 'Kelompok'),
               const SizedBox(width: 8),
               stat(Icons.local_fire_department_outlined, '$activeDays', 'Hari aktif'),
             ],
