@@ -6,6 +6,55 @@ import '../../core/security/app_lock_service.dart';
 import '../../data/local/database_helper.dart';
 import '../../domain/models/license_state.dart';
 
+/// Available subscription plans (pricing is enforced server-side).
+enum SubscriptionPlan {
+  monthly(
+    id: 'monthly',
+    title: '1 Bulan',
+    durationLabel: '30 hari akses penuh',
+    priceLabel: 'Rp 5.000',
+    amount: 5000,
+  ),
+  semester(
+    id: 'semester',
+    title: '1 Semester',
+    durationLabel: '4 bulan (120 hari)',
+    priceLabel: 'Rp 20.000',
+    amount: 20000,
+  );
+
+  const SubscriptionPlan({
+    required this.id,
+    required this.title,
+    required this.durationLabel,
+    required this.priceLabel,
+    required this.amount,
+  });
+
+  final String id;
+  final String title;
+  final String durationLabel;
+  final String priceLabel;
+  final int amount;
+}
+
+/// Result of creating a Midtrans QRIS checkout session.
+class CheckoutResult {
+  const CheckoutResult({
+    required this.ok,
+    this.orderId,
+    this.checkoutUrl,
+    this.environment,
+    this.message,
+  });
+
+  final bool ok;
+  final String? orderId;
+  final String? checkoutUrl;
+  final String? environment;
+  final String? message;
+}
+
 /// Result of an explicit account/paywall action (sign in, sign up, redeem key).
 class AccountActionResult {
   const AccountActionResult({
@@ -36,6 +85,7 @@ class LicenseClient {
 
   static const _maxSeenAtKey = 'license_max_seen_at';
   static const _trialExpiredAtKey = 'license_trial_expired_at';
+  static const _pendingOrderIdKey = 'license_pending_order_id';
 
   final DatabaseHelper _db;
   final CryptoService _crypto;
@@ -202,7 +252,12 @@ class LicenseClient {
   }
 
   /// Syncs the logged-in account's paid status (or remaining device trial).
-  Future<LicenseState> syncEntitlement({LicenseState? fallbackLocal}) async {
+  /// When [pendingOrderId] (or a stored pending order) is present, the server
+  /// reconciles it against Midtrans in case the webhook is still in flight.
+  Future<LicenseState> syncEntitlement({
+    LicenseState? fallbackLocal,
+    String? pendingOrderId,
+  }) async {
     final local = fallbackLocal ?? await loadLocalState();
     final client = _supabase;
     final session = client?.auth.currentSession;
@@ -215,12 +270,15 @@ class LicenseClient {
     try {
       final deviceHash = await _appLockService.getDeviceIdHash();
       final deviceLabel = await _appLockService.getDeviceLabel();
+      final storedOrderId = pendingOrderId ?? await _readPendingOrderId();
       final response = await client.functions.invoke(
         'sync-entitlement',
         headers: {'Authorization': 'Bearer ${session.accessToken}'},
         body: {
           'device_id_hash': deviceHash,
           'device_label': deviceLabel,
+          if (storedOrderId != null && storedOrderId.isNotEmpty)
+            'order_id': storedOrderId,
         },
       );
 
@@ -237,6 +295,7 @@ class LicenseClient {
           await _db.saveLicenseToken(rawToken);
           if (status == 'active') {
             await _db.setMeta(_trialExpiredAtKey, null);
+            await _writePendingOrderId(null);
           }
           return await loadLocalState();
         }
@@ -408,6 +467,71 @@ class LicenseClient {
         ok: false,
         licenseState: current,
         message: 'Gagal mendaftar. Periksa koneksi internetmu lalu coba lagi.',
+      );
+    }
+  }
+
+  /// Creates a Midtrans Snap QRIS checkout link for the selected [plan].
+  Future<CheckoutResult> createCheckout(SubscriptionPlan plan) async {
+    final client = _supabase;
+    final session = client?.auth.currentSession;
+    final user = client?.auth.currentUser;
+
+    if (client == null) {
+      return const CheckoutResult(
+        ok: false,
+        message: 'Server pembayaran belum dikonfigurasi pada build ini.',
+      );
+    }
+    if (session == null || user == null) {
+      return const CheckoutResult(
+        ok: false,
+        message: 'Masuk ke akun terlebih dahulu sebelum membeli paket.',
+      );
+    }
+
+    try {
+      final response = await client.functions.invoke(
+        'create-checkout',
+        headers: {'Authorization': 'Bearer ${session.accessToken}'},
+        body: {'plan': plan.id},
+      );
+
+      final data = response.data is Map
+          ? Map<String, dynamic>.from(response.data as Map)
+          : const <String, dynamic>{};
+
+      final orderId = data['order_id'] as String?;
+      final checkoutUrl = data['checkout_url'] as String?;
+      final environment = data['environment'] as String?;
+
+      if (orderId == null ||
+          orderId.isEmpty ||
+          checkoutUrl == null ||
+          checkoutUrl.isEmpty) {
+        return CheckoutResult(
+          ok: false,
+          message: (data['error'] as String?) ??
+              'Respons server tidak valid saat membuat transaksi QRIS.',
+        );
+      }
+
+      await _writePendingOrderId(orderId);
+      return CheckoutResult(
+        ok: true,
+        orderId: orderId,
+        checkoutUrl: checkoutUrl,
+        environment: environment,
+      );
+    } on FunctionException catch (e) {
+      return CheckoutResult(
+        ok: false,
+        message: _extractFunctionError(e, 'Gagal membuat transaksi QRIS.'),
+      );
+    } catch (_) {
+      return const CheckoutResult(
+        ok: false,
+        message: 'Tidak dapat terhubung ke server pembayaran. Coba lagi saat online.',
       );
     }
   }
@@ -593,6 +717,23 @@ class LicenseClient {
   Future<void> _writeMaxSeenAt(DateTime time) async {
     try {
       await _db.setMeta(_maxSeenAtKey, time.toUtc().toIso8601String());
+    } catch (_) {
+      // Best-effort local persistence.
+    }
+  }
+
+  Future<String?> _readPendingOrderId() async {
+    try {
+      final raw = await _db.getMeta(_pendingOrderIdKey);
+      return (raw != null && raw.isNotEmpty) ? raw : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writePendingOrderId(String? orderId) async {
+    try {
+      await _db.setMeta(_pendingOrderIdKey, orderId);
     } catch (_) {
       // Best-effort local persistence.
     }

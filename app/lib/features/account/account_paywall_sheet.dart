@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/format/due_format.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/models/license_state.dart';
 import '../../providers.dart';
+import '../../services/license/license_client.dart';
 
 /// Checks whether the user currently has write access. If in read-only mode,
 /// opens [AccountPaywallSheet] and returns `false`.
@@ -21,7 +23,7 @@ bool requireWriteAccess(
 enum _AuthTab { signIn, signUp }
 
 /// Unified bottom sheet for email/password login, sign-up, trial/subscription
-/// status, and redeeming a serial key onto the user's account.
+/// status, QRIS checkout (1 Bulan / 1 Semester), and serial key redemption.
 class AccountPaywallSheet extends ConsumerStatefulWidget {
   const AccountPaywallSheet({super.key, this.reason});
 
@@ -41,22 +43,47 @@ class AccountPaywallSheet extends ConsumerStatefulWidget {
       _AccountPaywallSheetState();
 }
 
-class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
+class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet>
+    with WidgetsBindingObserver {
   _AuthTab _tab = _AuthTab.signIn;
+  SubscriptionPlan _selectedPlan = SubscriptionPlan.monthly;
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _serialKey = TextEditingController();
   bool _obscurePassword = true;
+  bool _showSerialKeyForm = false;
   bool _busy = false;
+  bool _checkingPayment = false;
+  bool _awaitingPaymentReturn = false;
+  String? _pendingOrderId;
+  String? _pendingCheckoutUrl;
+  DateTime? _paidUntilBeforeCheckout;
   String? _feedback;
   bool _feedbackIsError = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _email.dispose();
     _password.dispose();
     _serialKey.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _awaitingPaymentReturn &&
+        !_busy &&
+        !_checkingPayment) {
+      _checkPaymentStatus(automatic: true);
+    }
   }
 
   Future<void> _submitAuth() async {
@@ -98,10 +125,115 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
       }
     });
 
-    if (result.ok && result.licenseState.isPaid && !result.needsEmailConfirmation) {
+    if (result.ok &&
+        result.licenseState.isPaid &&
+        !result.needsEmailConfirmation) {
       showAppSnack(context, result.message ?? 'Berhasil masuk.');
       Navigator.of(context).pop();
     }
+  }
+
+  Future<void> _startQrisCheckout() async {
+    final currentLicense = ref.read(licenseStateProvider).valueOrNull;
+    setState(() {
+      _busy = true;
+      _feedback = null;
+      _feedbackIsError = false;
+    });
+
+    final result = await ref
+        .read(licenseStateProvider.notifier)
+        .createCheckout(_selectedPlan);
+    if (!mounted) return;
+
+    if (!result.ok || result.checkoutUrl == null) {
+      setState(() {
+        _busy = false;
+        _feedback = result.message ?? 'Gagal membuka halaman pembayaran QRIS.';
+        _feedbackIsError = true;
+      });
+      return;
+    }
+
+    final uri = Uri.tryParse(result.checkoutUrl!);
+    if (uri == null) {
+      setState(() {
+        _busy = false;
+        _feedback = 'URL pembayaran tidak valid.';
+        _feedbackIsError = true;
+      });
+      return;
+    }
+
+    setState(() {
+      _busy = false;
+      _pendingOrderId = result.orderId;
+      _pendingCheckoutUrl = result.checkoutUrl;
+      _paidUntilBeforeCheckout =
+          currentLicense?.isPaid == true ? currentLicense?.expiresAt : null;
+      _awaitingPaymentReturn = true;
+      _feedback = result.environment == 'sandbox'
+          ? 'Mode Sandbox: selesaikan simulasi QRIS lalu kembali ke aplikasi.'
+          : 'Selesaikan pembayaran QRIS, lalu kembali ke aplikasi untuk mengaktifkan paket.';
+      _feedbackIsError = false;
+    });
+
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched && mounted) {
+      setState(() {
+        _feedback =
+            'Tidak bisa membuka browser otomatis. Tekan "Buka ulang halaman bayar" untuk mencoba lagi.';
+        _feedbackIsError = true;
+      });
+    }
+  }
+
+  Future<void> _reopenCheckoutUrl() async {
+    final raw = _pendingCheckoutUrl;
+    if (raw == null) return;
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _checkPaymentStatus({bool automatic = false}) async {
+    setState(() {
+      _checkingPayment = true;
+      if (!automatic) {
+        _feedback = null;
+        _feedbackIsError = false;
+      }
+    });
+
+    final latest = await ref
+        .read(licenseStateProvider.notifier)
+        .refreshLicense(pendingOrderId: _pendingOrderId);
+    if (!mounted) return;
+
+    final prevExpiry = _paidUntilBeforeCheckout;
+    final unlockedOrExtended = latest.isPaid &&
+        (prevExpiry == null ||
+            (latest.expiresAt != null && latest.expiresAt!.isAfter(prevExpiry)));
+
+    if (unlockedOrExtended) {
+      setState(() {
+        _checkingPayment = false;
+        _awaitingPaymentReturn = false;
+        _pendingOrderId = null;
+        _pendingCheckoutUrl = null;
+      });
+      showAppSnack(context, 'Pembayaran diterima! Paket aktif.');
+      Navigator.of(context).pop();
+      return;
+    }
+
+    setState(() {
+      _checkingPayment = false;
+      _feedback = automatic
+          ? 'Pembayaran belum tercatat. Jika baru saja bayar, tunggu beberapa detik lalu tekan "Cek status bayar".'
+          : 'Pembayaran belum diterima. Selesaikan QRIS lalu tekan cek status lagi.';
+      _feedbackIsError = !automatic;
+    });
   }
 
   Future<void> _redeemKey() async {
@@ -142,15 +274,16 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
       _feedback = null;
       _feedbackIsError = false;
     });
-    await ref.read(licenseStateProvider.notifier).refreshLicense();
+    final latest = await ref
+        .read(licenseStateProvider.notifier)
+        .refreshLicense(pendingOrderId: _pendingOrderId);
     if (!mounted) return;
-    final latest = ref.read(licenseStateProvider).valueOrNull;
     setState(() {
       _busy = false;
-      _feedback = latest?.isPaid == true
+      _feedback = latest.isPaid
           ? 'Status diperbarui: paket aktif.'
-          : latest?.errorMessage ?? 'Status diperbarui.';
-      _feedbackIsError = latest?.isReadOnly == true;
+          : latest.errorMessage ?? 'Status diperbarui.';
+      _feedbackIsError = latest.isReadOnly;
     });
   }
 
@@ -159,24 +292,37 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
       _busy = true;
       _feedback = null;
       _feedbackIsError = false;
+      _awaitingPaymentReturn = false;
+      _pendingOrderId = null;
+      _pendingCheckoutUrl = null;
     });
     await ref.read(licenseStateProvider.notifier).signOut();
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _feedback = 'Kamu sudah keluar dari akun. Tugas di HP ini tetap tersimpan.';
+      _feedback =
+          'Kamu sudah keluar dari akun. Tugas di HP ini tetap tersimpan.';
       _feedbackIsError = false;
     });
+  }
+
+  String _formatPlanName(String plan) {
+    return switch (plan.toLowerCase()) {
+      'monthly' => '1 Bulan',
+      'semester' => '1 Semester (4 Bulan)',
+      _ => plan,
+    };
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final license =
-        ref.watch(licenseStateProvider).valueOrNull ?? const LicenseState.unverified();
+    final license = ref.watch(licenseStateProvider).valueOrNull ??
+        const LicenseState.unverified();
     final now = DateTime.now();
     final daysLeft = license.daysRemainingAt(now);
+    final isLocked = _busy || _checkingPayment;
 
     final (IconData icon, String title, String subtitle, Color bg, Color fg) =
         switch (license.status) {
@@ -194,27 +340,29 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
           daysLeft != null
               ? 'Uji coba gratis · sisa $daysLeft hari'
               : 'Uji coba gratis aktif',
-          'Masuk dan aktifkan akun sebelum uji coba berakhir agar tetap bisa mengubah data.',
+          'Masuk dan aktifkan paket sebelum uji coba berakhir agar tetap bisa mengubah data.',
           scheme.secondaryContainer,
           scheme.onSecondaryContainer,
         ),
       LicenseStatus.trialExpired => (
           Icons.lock_outline_rounded,
           'Uji coba 7 hari berakhir',
-          'Aplikasi dalam mode baca saja. Masuk dan aktifkan akun untuk menambah atau menyinkronkan tugas.',
+          'Aplikasi dalam mode baca saja. Masuk dan aktifkan paket untuk menambah atau menyinkronkan tugas.',
           scheme.errorContainer,
           scheme.onErrorContainer,
         ),
       LicenseStatus.unpaid => (
           Icons.lock_outline_rounded,
           'Akun belum memiliki paket aktif',
-          'Akunmu dalam mode baca saja. Tebus serial key untuk membuka akses penuh.',
+          'Akunmu dalam mode baca saja. Pilih paket QRIS atau tebus serial key untuk membuka akses penuh.',
           scheme.errorContainer,
           scheme.onErrorContainer,
         ),
       LicenseStatus.expired => (
           Icons.event_busy_rounded,
-          license.clockTampered ? 'Verifikasi waktu diperlukan' : 'Masa aktif berakhir',
+          license.clockTampered
+              ? 'Verifikasi waktu diperlukan'
+              : 'Masa aktif berakhir',
           license.errorMessage ??
               'Aplikasi dalam mode baca saja. Perpanjang paket atau periksa status akun.',
           scheme.errorContainer,
@@ -282,7 +430,8 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
             if (_feedback != null) ...[
               const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
                   color: _feedbackIsError
                       ? scheme.errorContainer
@@ -308,7 +457,7 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
                   ButtonSegment(value: _AuthTab.signUp, label: Text('Daftar')),
                 ],
                 selected: {_tab},
-                onSelectionChanged: _busy
+                onSelectionChanged: isLocked
                     ? null
                     : (s) => setState(() {
                           _tab = s.first;
@@ -318,7 +467,7 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
               const SizedBox(height: 14),
               TextField(
                 controller: _email,
-                enabled: !_busy,
+                enabled: !isLocked,
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
                 textInputAction: TextInputAction.next,
@@ -331,11 +480,11 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
               const SizedBox(height: 12),
               TextField(
                 controller: _password,
-                enabled: !_busy,
+                enabled: !isLocked,
                 obscureText: _obscurePassword,
                 autofillHints: const [AutofillHints.password],
                 textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _busy ? null : _submitAuth(),
+                onSubmitted: (_) => isLocked ? null : _submitAuth(),
                 decoration: InputDecoration(
                   labelText: 'Kata sandi',
                   hintText: 'Minimal 6 karakter',
@@ -354,7 +503,7 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
               ),
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: _busy ? null : _submitAuth,
+                onPressed: isLocked ? null : _submitAuth,
                 child: _busy
                     ? const SizedBox(
                         width: 20,
@@ -373,7 +522,8 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
               ),
             ] else ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: scheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(14),
@@ -398,7 +548,7 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
                               license.plan != 'none' &&
                               license.plan != 'trial')
                             Text(
-                              'Paket: ${license.plan}',
+                              'Paket: ${_formatPlanName(license.plan!)}',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: scheme.onSurfaceVariant,
                               ),
@@ -408,7 +558,7 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
                     ),
                     IconButton(
                       tooltip: 'Periksa status terbaru',
-                      onPressed: _busy ? null : _refreshStatus,
+                      onPressed: isLocked ? null : _refreshStatus,
                       icon: const Icon(Icons.refresh_rounded),
                     ),
                   ],
@@ -416,50 +566,253 @@ class _AccountPaywallSheetState extends ConsumerState<AccountPaywallSheet> {
               ),
               const SizedBox(height: 16),
               Text(
-                license.isPaid ? 'Perpanjang dengan serial key' : 'Tebus serial key',
+                license.isPaid
+                    ? 'Perpanjang paket (QRIS)'
+                    : 'Pilih paket (QRIS)',
                 style: theme.textTheme.titleSmall,
               ),
               const SizedBox(height: 6),
               Text(
-                'Serial key akan ditautkan ke akunmu dan langsung membuka akses penuh.',
+                'Aktif otomatis beberapa detik setelah pembayaran QRIS berhasil.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: _serialKey,
-                enabled: !_busy,
-                textCapitalization: TextCapitalization.characters,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _busy ? null : _redeemKey(),
-                decoration: const InputDecoration(
-                  hintText: 'Contoh: ACIK-2026-SEM1-7842',
-                  prefixIcon: Icon(Icons.vpn_key_outlined),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _PlanCard(
+                        plan: SubscriptionPlan.monthly,
+                        selected: _selectedPlan == SubscriptionPlan.monthly,
+                        enabled: !isLocked,
+                        onTap: () => setState(
+                            () => _selectedPlan = SubscriptionPlan.monthly),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _PlanCard(
+                        plan: SubscriptionPlan.semester,
+                        selected: _selectedPlan == SubscriptionPlan.semester,
+                        enabled: !isLocked,
+                        onTap: () => setState(
+                            () => _selectedPlan = SubscriptionPlan.semester),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
-                onPressed: _busy ? null : _redeemKey,
+                onPressed: isLocked ? null : _startQrisCheckout,
                 icon: _busy
                     ? const SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.check_circle_outline_rounded),
-                label: Text(
-                  license.isPaid ? 'Perpanjang paket' : 'Aktifkan sekarang',
+                    : const Icon(Icons.qr_code_2_rounded),
+                label: Text('Bayar ${_selectedPlan.priceLabel} (QRIS)'),
+              ),
+              if (_pendingOrderId != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: scheme.outlineVariant),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Pesanan ${_pendingOrderId!} menunggu konfirmasi',
+                        style: theme.textTheme.labelMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: isLocked
+                                  ? null
+                                  : () => _checkPaymentStatus(),
+                              icon: _checkingPayment
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.sync_rounded, size: 18),
+                              label: const Text('Cek status bayar'),
+                            ),
+                          ),
+                          if (_pendingCheckoutUrl != null) ...[
+                            const SizedBox(width: 8),
+                            TextButton(
+                              onPressed: isLocked ? null : _reopenCheckoutUrl,
+                              child: const Text('Buka ulang'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: isLocked
+                    ? null
+                    : () => setState(
+                          () => _showSerialKeyForm = !_showSerialKeyForm,
+                        ),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.vpn_key_outlined,
+                        size: 18,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Punya serial key?',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        _showSerialKeyForm
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
                 ),
               ),
+              if (_showSerialKeyForm) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _serialKey,
+                  enabled: !isLocked,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => isLocked ? null : _redeemKey(),
+                  decoration: const InputDecoration(
+                    hintText: 'Contoh: ACIK-2026-SEM1-7842',
+                    prefixIcon: Icon(Icons.vpn_key_outlined),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: isLocked ? null : _redeemKey,
+                  icon: const Icon(Icons.check_circle_outline_rounded),
+                  label: Text(
+                    license.isPaid ? 'Perpanjang dengan key' : 'Tebus serial key',
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               TextButton.icon(
-                onPressed: _busy ? null : _signOut,
+                onPressed: isLocked ? null : _signOut,
                 style: TextButton.styleFrom(foregroundColor: scheme.error),
                 icon: const Icon(Icons.logout_rounded, size: 18),
                 label: const Text('Keluar dari akun'),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanCard extends StatelessWidget {
+  const _PlanCard({
+    required this.plan,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final SubscriptionPlan plan;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      borderRadius: BorderRadius.circular(14),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: selected
+              ? scheme.primaryContainer.withValues(alpha: 0.65)
+              : scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? scheme.primary : scheme.outlineVariant,
+            width: selected ? 1.8 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    plan.title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: selected
+                          ? scheme.onPrimaryContainer
+                          : scheme.onSurface,
+                    ),
+                  ),
+                ),
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  size: 18,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              plan.priceLabel,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: selected ? scheme.primary : scheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              plan.durationLabel,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
       ),

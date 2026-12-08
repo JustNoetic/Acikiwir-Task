@@ -578,6 +578,11 @@ class LicenseStateNotifier extends AsyncNotifier<LicenseState> {
     return result;
   }
 
+  Future<CheckoutResult> createCheckout(SubscriptionPlan plan) async {
+    final client = ref.read(licenseClientProvider);
+    return client.createCheckout(plan);
+  }
+
   Future<AccountActionResult> redeemKey(String serialKey) async {
     final client = ref.read(licenseClientProvider);
     final result = await client.redeemSerialKey(serialKey);
@@ -591,10 +596,12 @@ class LicenseStateNotifier extends AsyncNotifier<LicenseState> {
     state = AsyncData(next);
   }
 
-  Future<void> refreshLicense() async {
-    state = const AsyncLoading();
+  Future<LicenseState> refreshLicense({String? pendingOrderId}) async {
     final client = ref.read(licenseClientProvider);
-    final next = await client.bootstrap();
+    final next = client.currentUser != null
+        ? await client.syncEntitlement(pendingOrderId: pendingOrderId)
+        : await client.bootstrap();
     state = AsyncData(next);
+    return next;
   }
 }

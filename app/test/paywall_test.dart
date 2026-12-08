@@ -4,6 +4,7 @@ import 'package:acikiwir_tasks/domain/models/course.dart';
 import 'package:acikiwir_tasks/domain/models/license_state.dart';
 import 'package:acikiwir_tasks/domain/models/personal_task.dart';
 import 'package:acikiwir_tasks/providers.dart';
+import 'package:acikiwir_tasks/services/license/license_client.dart';
 import 'package:acikiwir_tasks/services/moodle/moodle_account_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,11 +12,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 class _FakeLicense extends LicenseStateNotifier {
-  _FakeLicense(this.initial);
+  _FakeLicense(this.initial, {this.onCheckout});
   final LicenseState initial;
+  final Future<CheckoutResult> Function(SubscriptionPlan plan)? onCheckout;
 
   @override
   Future<LicenseState> build() async => initial;
+
+  @override
+  Future<CheckoutResult> createCheckout(SubscriptionPlan plan) async {
+    if (onCheckout != null) return onCheckout!(plan);
+    return const CheckoutResult(
+      ok: false,
+      message: 'Checkout test stub',
+    );
+  }
 }
 
 class _FakeTasks extends PersonalTasksNotifier {
@@ -66,10 +77,15 @@ void main() {
     updatedAt: now,
   );
 
-  Widget buildApp(LicenseState licenseState) {
+  Widget buildApp(
+    LicenseState licenseState, {
+    Future<CheckoutResult> Function(SubscriptionPlan plan)? onCheckout,
+  }) {
     return ProviderScope(
       overrides: [
-        licenseStateProvider.overrideWith(() => _FakeLicense(licenseState)),
+        licenseStateProvider.overrideWith(
+          () => _FakeLicense(licenseState, onCheckout: onCheckout),
+        ),
         personalTasksProvider.overrideWith(() => _FakeTasks([sampleTask])),
         coursesProvider.overrideWith(_FakeCourses.new),
         moodleAccountProvider.overrideWith(_FakeMoodle.new),
@@ -152,18 +168,27 @@ void main() {
     expect(find.text('Simpan perubahan'), findsNothing);
   });
 
-  testWidgets('signed-in unpaid account shows read-only banner and redeem key form',
+  testWidgets(
+      'signed-in unpaid account shows QRIS plans, switches plan, and expands serial key form',
       (tester) async {
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
 
+    SubscriptionPlan? requestedPlan;
     await tester.pumpWidget(buildApp(
       const LicenseState(
         status: LicenseStatus.unpaid,
         isSignedIn: true,
         userEmail: 'mhs@unai.edu',
       ),
+      onCheckout: (plan) async {
+        requestedPlan = plan;
+        return const CheckoutResult(
+          ok: false,
+          message: 'Midtrans sandbox key belum diatur.',
+        );
+      },
     ));
     await tester.pumpAndSettle();
 
@@ -172,8 +197,27 @@ void main() {
     await tester.tap(find.text('Aktifkan'));
     await tester.pumpAndSettle();
     expect(find.text('mhs@unai.edu'), findsOneWidget);
+    expect(find.text('1 Bulan'), findsOneWidget);
+    expect(find.text('Rp 5.000'), findsOneWidget);
+    expect(find.text('1 Semester'), findsOneWidget);
+    expect(find.text('Rp 20.000'), findsOneWidget);
+    expect(find.text('Bayar Rp 5.000 (QRIS)'), findsOneWidget);
+
+    // Select 1 Semester plan -> button updates to Rp 20.000.
+    await tester.tap(find.text('1 Semester'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bayar Rp 20.000 (QRIS)'), findsOneWidget);
+
+    // Tap checkout -> calls createCheckout with SubscriptionPlan.semester.
+    await tester.tap(find.text('Bayar Rp 20.000 (QRIS)'));
+    await tester.pumpAndSettle();
+    expect(requestedPlan, SubscriptionPlan.semester);
+    expect(find.text('Midtrans sandbox key belum diatur.'), findsOneWidget);
+
+    // Expand optional serial key form.
+    await tester.tap(find.text('Punya serial key?'));
+    await tester.pumpAndSettle();
     expect(find.text('Tebus serial key'), findsOneWidget);
-    expect(find.text('Aktifkan sekarang'), findsOneWidget);
   });
 
   testWidgets('active paid account hides top banner and allows full access',

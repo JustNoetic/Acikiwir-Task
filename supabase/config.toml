@@ -30,3 +30,9 @@ verify_jwt = false
 
 [functions.revoke-device]
 verify_jwt = false
+
+[functions.create-checkout]
+verify_jwt = false
+
+[functions.midtrans-webhook]
+verify_jwt = false

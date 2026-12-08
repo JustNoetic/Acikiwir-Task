@@ -26,6 +26,7 @@ supabase/.temp/
 supabase/.branches/
 .env
 .env.*
+app.env
 !.env.example
 
 # OS & Editors

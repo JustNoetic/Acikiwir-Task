@@ -10,10 +10,12 @@ import {
   isValidSha256Hex,
   signLicenseToken,
 } from "../_shared/crypto.ts";
+import { reconcilePendingOrderForUser } from "../_shared/payments.ts";
 
 interface SyncEntitlementRequest {
   device_id_hash?: string;
   device_label?: string;
+  order_id?: string;
 }
 
 Deno.serve(async (req) => {
@@ -52,6 +54,13 @@ Deno.serve(async (req) => {
   }
 
   const now = new Date();
+
+  const pendingOrderId = typeof body.order_id === "string"
+    ? body.order_id.trim()
+    : "";
+  if (pendingOrderId.length > 0 && pendingOrderId.length <= 64) {
+    await reconcilePendingOrderForUser(supabase, user.id, pendingOrderId);
+  }
 
   // Ensure subscription row exists.
   const { data: subRow, error: subErr } = await supabase
@@ -213,7 +222,7 @@ Deno.serve(async (req) => {
     paid_until: sub.paid_until,
     server_now: now.toISOString(),
     message: wasPreviouslyPaid
-      ? "Masa aktif akunmu sudah berakhir. Tebus serial key baru untuk melanjutkan."
-      : "Akun belum memiliki paket aktif. Tebus serial key untuk membuka akses penuh.",
+      ? "Masa aktif akunmu sudah berakhir. Perpanjang paket via QRIS atau serial key untuk melanjutkan."
+      : "Akun belum memiliki paket aktif. Pilih paket QRIS atau tebus serial key untuk membuka akses penuh.",
   }, 200);
 });
