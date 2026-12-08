@@ -9,11 +9,19 @@ import '../../domain/models/personal_task.dart';
 import '../../providers.dart';
 import '../../services/moodle/moodle_account_store.dart';
 import '../../services/moodle/moodle_client.dart';
+import '../account/account_paywall_sheet.dart';
 import 'course_detail_screen.dart';
 import 'moodle_login_sheet.dart';
 
 /// Runs a Moodle sync and reports the outcome in a snackbar.
 Future<void> syncMoodleWithFeedback(BuildContext context, WidgetRef ref) async {
+  if (!requireWriteAccess(
+    context,
+    ref,
+    reason: 'Aktifkan akun untuk menyinkronkan Moodle.',
+  )) {
+    return;
+  }
   final messenger = ScaffoldMessenger.of(context);
   void say(String text) => messenger
     ..hideCurrentSnackBar()
@@ -115,6 +123,7 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
     final courses = coursesAsync.valueOrNull;
     final tasks = ref.watch(personalTasksProvider).valueOrNull ?? const [];
     final account = ref.watch(moodleAccountProvider).valueOrNull;
+    final canEdit = ref.watch(canEditProvider);
     final stats = CourseStats.of(tasks);
 
     final active = [...?courses?.where((c) => c.isActive && _matches(c))]
@@ -145,9 +154,11 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
           final columns = constraints.maxWidth >= 680 ? 2 : 1;
           return RefreshIndicator(
             onRefresh: () async {
-              if (account != null) await syncMoodleWithFeedback(context, ref);
+              if (account != null && canEdit) {
+                await syncMoodleWithFeedback(context, ref);
+              }
             },
-            notificationPredicate: (_) => account != null,
+            notificationPredicate: (_) => account != null && canEdit,
             child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
@@ -201,7 +212,16 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
                               'Kamu tetap bisa menambahkannya sendiri.',
                       actions: [
                         OutlinedButton.icon(
-                          onPressed: () => showCourseNameSheet(context, ref),
+                          onPressed: () {
+                            if (!requireWriteAccess(
+                              context,
+                              ref,
+                              reason: 'Aktifkan akun untuk menambah matkul baru.',
+                            )) {
+                              return;
+                            }
+                            showCourseNameSheet(context, ref);
+                          },
                           icon: const Icon(Icons.add_rounded),
                           label: const Text('Tambah manual'),
                         ),
@@ -277,8 +297,17 @@ class _CoursesScreenState extends ConsumerState<CoursesScreen> {
       floatingActionButton: courses == null || courses.isEmpty
           ? null
           : FloatingActionButton.extended(
-              onPressed: () => showCourseNameSheet(context, ref),
-              icon: const Icon(Icons.add_rounded),
+              onPressed: () {
+                if (!requireWriteAccess(
+                  context,
+                  ref,
+                  reason: 'Aktifkan akun untuk menambah matkul baru.',
+                )) {
+                  return;
+                }
+                showCourseNameSheet(context, ref);
+              },
+              icon: Icon(canEdit ? Icons.add_rounded : Icons.lock_outline_rounded),
               label: const Text('Matkul'),
             ),
     );
@@ -491,7 +520,16 @@ class _MoodleStrip extends ConsumerWidget {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.tonal(
-                    onPressed: () => showMoodleLoginSheet(context),
+                    onPressed: () {
+                      if (!requireWriteAccess(
+                        context,
+                        ref,
+                        reason: 'Aktifkan akun untuk menghubungkan Moodle.',
+                      )) {
+                        return;
+                      }
+                      showMoodleLoginSheet(context);
+                    },
                     child: const Text('Hubungkan Moodle'),
                   ),
                 ),

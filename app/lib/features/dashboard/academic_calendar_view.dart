@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format/due_format.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/deadline_picker.dart';
 import '../../domain/models/personal_task.dart';
+import '../account/account_paywall_sheet.dart';
 import '../tasks/task_tile.dart';
 import 'task_editor_sheet.dart';
 
@@ -11,7 +13,7 @@ enum _CalendarSpan { month, week }
 
 /// Interactive personal & academic calendar combining personal tasks and
 /// Moodle assignments/quizzes.
-class AcademicCalendarView extends StatefulWidget {
+class AcademicCalendarView extends ConsumerStatefulWidget {
   const AcademicCalendarView({
     super.key,
     required this.tasks,
@@ -22,10 +24,11 @@ class AcademicCalendarView extends StatefulWidget {
   final DateTime now;
 
   @override
-  State<AcademicCalendarView> createState() => _AcademicCalendarViewState();
+  ConsumerState<AcademicCalendarView> createState() =>
+      _AcademicCalendarViewState();
 }
 
-class _AcademicCalendarViewState extends State<AcademicCalendarView> {
+class _AcademicCalendarViewState extends ConsumerState<AcademicCalendarView> {
   late DateTime _selectedDate;
   late DateTime _focusedMonth;
   _CalendarSpan _span = _CalendarSpan.month;
@@ -96,6 +99,13 @@ class _AcademicCalendarViewState extends State<AcademicCalendarView> {
       now: now,
       personalTasks: selectedPersonal,
       onAddForDay: () {
+        if (!requireWriteAccess(
+          context,
+          ref,
+          reason: 'Aktifkan akun untuk menjadwalkan tugas baru.',
+        )) {
+          return;
+        }
         final target = DeadlinePicker.endOfDay(_selectedDate);
         TaskEditorSheet.show(context, initialDueAt: target);
       },

@@ -8,6 +8,7 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/moodle_html.dart';
 import '../../domain/models/personal_task.dart';
 import '../../providers.dart';
+import '../account/account_paywall_sheet.dart';
 import '../moodle/moodle_files.dart';
 import '../moodle/moodle_web_screen.dart';
 import '../moodle/submission_screen.dart';
@@ -101,11 +102,30 @@ class MoodleTaskSheet extends ConsumerWidget {
 
     // The tracker confirms with Moodle in the background and reports back
     // (banner below while this sheet is open, snackbar otherwise).
-    Future<void> openSubmission() => SubmissionScreen.open(context, current);
+    Future<void> openSubmission() async {
+      final isReadOnlyView =
+          current.submissionStatus == 'submitted' || closed;
+      if (!isReadOnlyView &&
+          !requireWriteAccess(
+            context,
+            ref,
+            reason: 'Aktifkan akun untuk mengumpulkan tugas ke Moodle.',
+          )) {
+        return;
+      }
+      await SubmissionScreen.open(context, current);
+    }
 
     void openMoodle() => MoodleWebScreen.open(context, current.externalUrl, title: current.title);
 
     Future<void> toggleDone() async {
+      if (!requireWriteAccess(
+        context,
+        ref,
+        reason: 'Aktifkan akun untuk mengubah status tugas.',
+      )) {
+        return;
+      }
       Navigator.pop(context);
       final updated = await notifier.toggleComplete(current);
       if (!updated.isCompleted) return;
@@ -118,6 +138,13 @@ class MoodleTaskSheet extends ConsumerWidget {
     }
 
     Future<void> hide() async {
+      if (!requireWriteAccess(
+        context,
+        ref,
+        reason: 'Aktifkan akun untuk menyembunyikan tugas.',
+      )) {
+        return;
+      }
       Navigator.pop(context);
       await notifier.deleteTask(current);
       messenger
@@ -539,9 +566,11 @@ class _PersonalNotesCardState extends ConsumerState<_PersonalNotesCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final canEdit = ref.watch(canEditProvider);
     final hasNotes = widget.task.notes.trim().isNotEmpty;
 
     if (!_editing && !hasNotes) {
+      if (!canEdit) return const SizedBox.shrink();
       return OutlinedButton.icon(
         onPressed: () => setState(() => _editing = true),
         icon: const Icon(Icons.sticky_note_2_outlined, size: 18),
@@ -570,7 +599,7 @@ class _PersonalNotesCardState extends ConsumerState<_PersonalNotesCard> {
                     style: theme.textTheme.labelLarge?.copyWith(color: scheme.primary),
                   ),
                 ),
-                if (!_editing)
+                if (!_editing && canEdit)
                   TextButton(
                     onPressed: () {
                       _controller.text = widget.task.notes;

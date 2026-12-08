@@ -6,10 +6,18 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/models/personal_task.dart';
 import '../../providers.dart';
+import '../account/account_paywall_sheet.dart';
 import '../dashboard/task_editor_sheet.dart';
 
 /// Toggles done/undone; offers undo after completing. Quizzes follow Moodle.
 Future<void> toggleTaskWithUndo(BuildContext context, WidgetRef ref, PersonalTask task) async {
+  if (!requireWriteAccess(
+    context,
+    ref,
+    reason: 'Aktifkan akun untuk mengubah status tugas.',
+  )) {
+    return;
+  }
   final notifier = ref.read(personalTasksProvider.notifier);
   final messenger = ScaffoldMessenger.of(context);
   if (!task.completionIsManual) {
@@ -35,6 +43,13 @@ Future<void> toggleTaskWithUndo(BuildContext context, WidgetRef ref, PersonalTas
 
 /// Deletes a manual task or hides a Moodle one; offers undo either way.
 Future<void> removeTaskWithUndo(BuildContext context, WidgetRef ref, PersonalTask task) async {
+  if (!requireWriteAccess(
+    context,
+    ref,
+    reason: 'Aktifkan akun untuk menghapus atau menyembunyikan tugas.',
+  )) {
+    return;
+  }
   final notifier = ref.read(personalTasksProvider.notifier);
   final messenger = ScaffoldMessenger.of(context);
   await notifier.deleteTask(task);
@@ -82,15 +97,18 @@ class TaskTile extends ConsumerWidget {
     final muted = task.isCompleted;
     final hasCourse = showCourse && task.course.isNotEmpty;
 
+    final canEdit = ref.watch(canEditProvider);
     void onToggle() => toggleTaskWithUndo(context, ref, task);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Dismissible(
         key: ValueKey('swipe-${task.id}'),
-        direction: task.completionIsManual
-            ? DismissDirection.horizontal
-            : DismissDirection.endToStart,
+        direction: !canEdit
+            ? DismissDirection.none
+            : task.completionIsManual
+                ? DismissDirection.horizontal
+                : DismissDirection.endToStart,
         background: _SwipeBackground(
           alignment: Alignment.centerLeft,
           color: scheme.primary,

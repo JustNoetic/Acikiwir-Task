@@ -16,10 +16,16 @@ class AppLockService {
     FlutterSecureStorage? secureStorage,
     LocalAuthentication? localAuth,
     CryptoService? cryptoService,
+    Future<String?> Function()? hardwareDeviceIdProvider,
+    Future<String?> Function()? deviceLabelProvider,
   })  : _storage = secureStorage ?? const FlutterSecureStorage(),
         _localAuth = localAuth ?? LocalAuthentication(),
-        _crypto = cryptoService ?? CryptoService();
+        _crypto = cryptoService ?? CryptoService(),
+        _hardwareDeviceIdProvider =
+            hardwareDeviceIdProvider ?? _defaultReadAndroidId,
+        _deviceLabelProvider = deviceLabelProvider ?? _defaultReadDeviceLabel;
 
+  static const _deviceChannel = MethodChannel('id.acikiwir.acikiwir_tasks/device');
   static const _dbKeyStorageKey = 'acikiwir_sqlcipher_key';
   static const _deviceIdStorageKey = 'acikiwir_device_id';
   static const _appLockEnabledKey = 'acikiwir_app_lock_enabled';
@@ -27,12 +33,38 @@ class AppLockService {
   final FlutterSecureStorage _storage;
   final LocalAuthentication _localAuth;
   final CryptoService _crypto;
+  final Future<String?> Function() _hardwareDeviceIdProvider;
+  final Future<String?> Function() _deviceLabelProvider;
   final Uuid _uuid = const Uuid();
 
   String? _cachedDbKey;
   Future<String>? _dbKeyFuture;
   String? _cachedDeviceId;
   Future<String>? _deviceIdFuture;
+  String? _cachedHardwareId;
+  bool _hardwareIdChecked = false;
+
+  static Future<String?> _defaultReadAndroidId() async {
+    try {
+      final raw = await _deviceChannel.invokeMethod<String>('getAndroidId');
+      final trimmed = raw?.trim();
+      if (trimmed == null || trimmed.isEmpty) return null;
+      return trimmed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<String?> _defaultReadDeviceLabel() async {
+    try {
+      final raw = await _deviceChannel.invokeMethod<String>('getDeviceLabel');
+      final trimmed = raw?.trim();
+      if (trimmed == null || trimmed.isEmpty) return null;
+      return trimmed;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Retrieves or generates the 256-bit passphrase for SQLCipher.
   ///
@@ -113,10 +145,30 @@ class AppLockService {
     return generated;
   }
 
-  /// Returns the SHA-256 hash of the device ID (the only device identifier sent to cloud).
+  /// Returns the SHA-256 hash of the persistent hardware device ID on Android
+  /// (`Settings.Secure.ANDROID_ID`, survives reinstalls on the same signing key),
+  /// falling back to the per-install UUID on platforms without Android ID.
+  /// This hash is the only device identifier ever sent to the server.
   Future<String> getDeviceIdHash() async {
+    if (!_hardwareIdChecked) {
+      _hardwareIdChecked = true;
+      _cachedHardwareId = await _hardwareDeviceIdProvider();
+    }
+    final hardwareId = _cachedHardwareId;
+    if (hardwareId != null && hardwareId.isNotEmpty) {
+      return _crypto.sha256Hex('acikiwir:android:$hardwareId');
+    }
     final deviceId = await getOrCreateDeviceId();
     return _crypto.sha256Hex(deviceId);
+  }
+
+  /// Human-readable device label (e.g. "Samsung SM-A546E") for account device slots.
+  Future<String> getDeviceLabel() async {
+    try {
+      return (await _deviceLabelProvider()) ?? 'Perangkat Android';
+    } catch (_) {
+      return 'Perangkat Android';
+    }
   }
 
   Future<bool> isAppLockEnabled() async {

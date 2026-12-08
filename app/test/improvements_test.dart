@@ -2,6 +2,7 @@ import 'package:acikiwir_tasks/app.dart';
 import 'package:acikiwir_tasks/core/security/app_lock_service.dart';
 import 'package:acikiwir_tasks/core/theme/app_theme.dart';
 import 'package:acikiwir_tasks/domain/models/course.dart';
+import 'package:acikiwir_tasks/domain/models/license_state.dart';
 import 'package:acikiwir_tasks/domain/models/personal_task.dart';
 import 'package:acikiwir_tasks/features/courses/courses_screen.dart';
 import 'package:acikiwir_tasks/features/dashboard/priority_dashboard_screen.dart';
@@ -92,6 +93,17 @@ class _FakeLockService extends AppLockService {
   Future<bool> isAppLockEnabled() async => false;
 }
 
+class _FakeActiveLicense extends LicenseStateNotifier {
+  @override
+  Future<LicenseState> build() async => LicenseState(
+        status: LicenseStatus.active,
+        isSignedIn: true,
+        userEmail: 'test@acikiwir.id',
+        plan: 'semester',
+        expiresAt: DateTime.now().add(const Duration(days: 90)),
+      );
+}
+
 void main() {
   setUpAll(() => initializeDateFormatting('id_ID'));
 
@@ -180,6 +192,7 @@ void main() {
         activeDaysProvider.overrideWith((ref) async => 7),
         themeModeProvider.overrideWith(() => thNotifier),
         appLockServiceProvider.overrideWithValue(_FakeLockService()),
+        licenseStateProvider.overrideWith(_FakeActiveLicense.new),
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
@@ -322,6 +335,7 @@ void main() {
         activeDaysProvider.overrideWith((ref) async => 7),
         themeModeProvider.overrideWith(() => themeNotifier),
         appLockServiceProvider.overrideWithValue(_FakeLockService()),
+        licenseStateProvider.overrideWith(_FakeActiveLicense.new),
       ],
       child: const AcikiwirApp(),
     );

@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/models/personal_task.dart';
 import '../../providers.dart';
+import '../account/account_paywall_sheet.dart';
 import '../courses/courses_screen.dart';
 import '../tasks/task_tile.dart';
 import 'academic_calendar_view.dart';
@@ -95,8 +96,17 @@ class _PriorityDashboardScreenState
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => TaskEditorSheet.show(context),
-        icon: const Icon(Icons.add_rounded),
+        onPressed: () {
+          if (!requireWriteAccess(
+            context,
+            ref,
+            reason: 'Aktifkan akun untuk mencatat tugas baru.',
+          )) {
+            return;
+          }
+          TaskEditorSheet.show(context);
+        },
+        icon: Icon(ref.watch(canEditProvider) ? Icons.add_rounded : Icons.lock_outline_rounded),
         label: const Text('Tugas baru'),
       ),
     );
@@ -114,7 +124,8 @@ class _PriorityDashboardScreenState
     final missed = filtered.where((t) => t.statusAt(now) == TaskStatus.missed).toList();
     final done = filtered.where((t) => t.statusAt(now) == TaskStatus.done).toList();
     final manual = incomplete.any((t) => t.manualOrder != null);
-    final canReorder = !hasActiveFilter;
+    final canEdit = ref.watch(canEditProvider);
+    final canReorder = !hasActiveFilter && canEdit;
 
     // Sections in display order; each is reorderable on its own.
     final sections = <(String, Color?, List<PersonalTask>)>[];
@@ -154,9 +165,9 @@ class _PriorityDashboardScreenState
 
     return RefreshIndicator(
       onRefresh: () async {
-        if (account != null) await syncMoodleWithFeedback(context, ref);
+        if (account != null && canEdit) await syncMoodleWithFeedback(context, ref);
       },
-      notificationPredicate: (_) => account != null,
+      notificationPredicate: (_) => account != null && canEdit,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
@@ -197,7 +208,16 @@ class _PriorityDashboardScreenState
                     'Pengingat H-3 dan H-1 dipasang otomatis.',
                 actions: [
                   FilledButton.icon(
-                    onPressed: () => TaskEditorSheet.show(context),
+                    onPressed: () {
+                      if (!requireWriteAccess(
+                        context,
+                        ref,
+                        reason: 'Aktifkan akun untuk mencatat tugas baru.',
+                      )) {
+                        return;
+                      }
+                      TaskEditorSheet.show(context);
+                    },
                     icon: const Icon(Icons.add_rounded),
                     label: const Text('Catat tugas'),
                   ),

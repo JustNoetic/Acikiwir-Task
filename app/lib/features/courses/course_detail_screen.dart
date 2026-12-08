@@ -6,6 +6,7 @@ import '../../core/widgets/common.dart';
 import '../../domain/models/course.dart';
 import '../../domain/models/personal_task.dart';
 import '../../providers.dart';
+import '../account/account_paywall_sheet.dart';
 import '../dashboard/task_editor_sheet.dart';
 import '../moodle/moodle_web_screen.dart';
 import '../tasks/task_tile.dart';
@@ -70,6 +71,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
 
     final engine = ref.watch(priorityEngineProvider);
     final account = ref.watch(moodleAccountProvider).valueOrNull;
+    final canEdit = ref.watch(canEditProvider);
     final all = ref.watch(personalTasksProvider).valueOrNull ?? const [];
     final mine = all.where((t) => t.courseId == course.id).toList();
     final hasQuizzes = mine.any((t) => t.isQuiz);
@@ -101,9 +103,20 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
             ),
           if (!course.isMoodle)
             PopupMenuButton<String>(
-              onSelected: (v) => v == 'rename'
-                  ? showCourseNameSheet(context, ref, course: course)
-                  : _confirmDelete(course, mine.length),
+              onSelected: (v) {
+                if (!requireWriteAccess(
+                  context,
+                  ref,
+                  reason: 'Aktifkan akun untuk mengubah atau menghapus matkul.',
+                )) {
+                  return;
+                }
+                if (v == 'rename') {
+                  showCourseNameSheet(context, ref, course: course);
+                } else {
+                  _confirmDelete(course, mine.length);
+                }
+              },
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'rename', child: Text('Ubah nama')),
                 PopupMenuItem(value: 'delete', child: Text('Hapus matkul')),
@@ -115,11 +128,11 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
         maxWidth: 920,
         child: RefreshIndicator(
           onRefresh: () async {
-            if (course.isMoodle && account != null) {
+            if (course.isMoodle && account != null && canEdit) {
               await syncMoodleWithFeedback(context, ref);
             }
           },
-          notificationPredicate: (_) => course.isMoodle && account != null,
+          notificationPredicate: (_) => course.isMoodle && account != null && canEdit,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.only(bottom: 104),
@@ -155,8 +168,16 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                         : 'Catat tugas untuk matkul ini dan tenggatnya.',
                     actions: [
                       FilledButton.icon(
-                        onPressed: () =>
-                            TaskEditorSheet.show(context, initialCourse: course.name),
+                        onPressed: () {
+                          if (!requireWriteAccess(
+                            context,
+                            ref,
+                            reason: 'Aktifkan akun untuk mencatat tugas baru.',
+                          )) {
+                            return;
+                          }
+                          TaskEditorSheet.show(context, initialCourse: course.name);
+                        },
                         icon: const Icon(Icons.add_rounded),
                         label: const Text('Catat tugas'),
                       ),
@@ -209,8 +230,17 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
       floatingActionButton: mine.isEmpty
           ? null
           : FloatingActionButton.extended(
-              onPressed: () => TaskEditorSheet.show(context, initialCourse: course.name),
-              icon: const Icon(Icons.add_rounded),
+              onPressed: () {
+                if (!requireWriteAccess(
+                  context,
+                  ref,
+                  reason: 'Aktifkan akun untuk mencatat tugas baru.',
+                )) {
+                  return;
+                }
+                TaskEditorSheet.show(context, initialCourse: course.name);
+              },
+              icon: Icon(canEdit ? Icons.add_rounded : Icons.lock_outline_rounded),
               label: const Text('Tugas'),
             ),
     );

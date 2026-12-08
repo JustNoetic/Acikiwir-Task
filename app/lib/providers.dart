@@ -55,6 +55,25 @@ final licenseClientProvider = Provider<LicenseClient>(
   ),
 );
 
+/// Thrown when a mutation or Moodle sync is attempted while the app is in
+/// read-only paywall mode.
+class ReadOnlyAccessException implements Exception {
+  const ReadOnlyAccessException([
+    this.message = 'Mode baca saja aktif. Masuk dan aktifkan akun untuk mengubah data.',
+  ]);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// True when the user has full write access (active trial, paid account, or grace).
+final canEditProvider = Provider<bool>((ref) {
+  final license = ref.watch(licenseStateProvider).valueOrNull;
+  return license?.canEdit ?? false;
+});
+
 final personalTasksProvider =
     AsyncNotifierProvider<PersonalTasksNotifier, List<PersonalTask>>(
   PersonalTasksNotifier.new,
@@ -62,6 +81,12 @@ final personalTasksProvider =
 
 class PersonalTasksNotifier extends AsyncNotifier<List<PersonalTask>> {
   static const _uuid = Uuid();
+
+  void _ensureCanEdit() {
+    if (!ref.read(canEditProvider)) {
+      throw const ReadOnlyAccessException();
+    }
+  }
 
   @override
   Future<List<PersonalTask>> build() async {
@@ -80,6 +105,7 @@ class PersonalTasksNotifier extends AsyncNotifier<List<PersonalTask>> {
     String notes = '',
     DateTime? dueAt,
   }) async {
+    _ensureCanEdit();
     final db = ref.read(databaseHelperProvider);
     final reminders = ref.read(reminderServiceProvider);
     final now = DateTime.now();
@@ -126,6 +152,7 @@ class PersonalTasksNotifier extends AsyncNotifier<List<PersonalTask>> {
 
   /// Quizzes are skipped: their completion follows Moodle.
   Future<PersonalTask> toggleComplete(PersonalTask task) async {
+    _ensureCanEdit();
     if (!task.completionIsManual) return task;
     final now = DateTime.now();
     final updated = task.copyWith(
@@ -159,6 +186,7 @@ class PersonalTasksNotifier extends AsyncNotifier<List<PersonalTask>> {
     String? notes,
     required DateTime? dueAt,
   }) async {
+    _ensureCanEdit();
     final resolved = await ref.read(coursesProvider.notifier).resolveByName(course);
     final updated = task.copyWith(
       title: title.trim(),
@@ -184,6 +212,7 @@ class PersonalTasksNotifier extends AsyncNotifier<List<PersonalTask>> {
 
   /// Updates personal notes on any task (including Moodle assignments/quizzes).
   Future<PersonalTask> updateTaskNotes(PersonalTask task, String notes) async {
+    _ensureCanEdit();
     final cleaned = notes.trim();
     if (cleaned == task.notes) return task;
     final updated = task.copyWith(notes: cleaned, updatedAt: DateTime.now());
@@ -212,6 +241,7 @@ class PersonalTasksNotifier extends AsyncNotifier<List<PersonalTask>> {
 
   /// Puts back a task removed by [deleteTask] (the "Urungkan" action).
   Future<void> restoreTask(PersonalTask task) async {
+    _ensureCanEdit();
     _applyLocally((list) => [...list.where((t) => t.id != task.id), task]);
     try {
       await ref.read(databaseHelperProvider).upsertPersonalTask(task);
@@ -224,6 +254,7 @@ class PersonalTasksNotifier extends AsyncNotifier<List<PersonalTask>> {
   }
 
   Future<void> updateManualOrder(List<PersonalTask> reordered) async {
+    _ensureCanEdit();
     final db = ref.read(databaseHelperProvider);
     final engine = ref.read(priorityEngineProvider);
     final now = DateTime.now();
@@ -251,6 +282,7 @@ class PersonalTasksNotifier extends AsyncNotifier<List<PersonalTask>> {
 
   /// Returns the dashboard to automatic deadline-based ordering.
   Future<void> resetToAutomaticOrder() async {
+    _ensureCanEdit();
     await ref.read(databaseHelperProvider).clearManualOrders();
     ref.invalidateSelf();
   }
@@ -258,6 +290,7 @@ class PersonalTasksNotifier extends AsyncNotifier<List<PersonalTask>> {
   /// Deletes a manual task. Moodle tasks are hidden instead (archived), so
   /// the next sync doesn't bring them back.
   Future<void> deleteTask(PersonalTask task) async {
+    _ensureCanEdit();
     _applyLocally((list) => list.where((t) => t.id != task.id).toList());
     final db = ref.read(databaseHelperProvider);
     final reminders = ref.read(reminderServiceProvider);
@@ -281,6 +314,12 @@ final coursesProvider = AsyncNotifierProvider<CoursesNotifier, List<Course>>(
 class CoursesNotifier extends AsyncNotifier<List<Course>> {
   static const _uuid = Uuid();
 
+  void _ensureCanEdit() {
+    if (!ref.read(canEditProvider)) {
+      throw const ReadOnlyAccessException();
+    }
+  }
+
   @override
   Future<List<Course>> build() => ref.watch(databaseHelperProvider).getCourses();
 
@@ -296,6 +335,7 @@ class CoursesNotifier extends AsyncNotifier<List<Course>> {
   }
 
   Future<Course> addCourse(String name) async {
+    _ensureCanEdit();
     final now = DateTime.now();
     final course = Course(
       id: _uuid.v4(),
@@ -309,6 +349,7 @@ class CoursesNotifier extends AsyncNotifier<List<Course>> {
   }
 
   Future<void> renameCourse(Course course, String name) async {
+    _ensureCanEdit();
     if (course.isMoodle || name.trim().isEmpty) return;
     await ref
         .read(databaseHelperProvider)
@@ -318,6 +359,7 @@ class CoursesNotifier extends AsyncNotifier<List<Course>> {
   }
 
   Future<void> deleteCourse(Course course) async {
+    _ensureCanEdit();
     if (course.isMoodle) return;
     await ref.read(databaseHelperProvider).deleteCourse(course.id);
     ref.invalidateSelf();
@@ -377,6 +419,9 @@ class MoodleAccountNotifier extends AsyncNotifier<MoodleAccount?> {
 
   /// Signs in, stores the token (never the password) and runs a first sync.
   Future<MoodleSyncResult> connect(String username, String password) async {
+    if (!ref.read(canEditProvider)) {
+      throw const ReadOnlyAccessException();
+    }
     final client = ref.read(moodleClientProvider);
     final store = ref.read(moodleAccountStoreProvider);
     final login = await client.login(username, password);
@@ -395,6 +440,9 @@ class MoodleAccountNotifier extends AsyncNotifier<MoodleAccount?> {
   /// Pulls courses and assignments. Throws [MoodleException]; an expired
   /// token disconnects the account so the UI asks to sign in again.
   Future<MoodleSyncResult> sync() async {
+    if (!ref.read(canEditProvider)) {
+      throw const ReadOnlyAccessException();
+    }
     final store = ref.read(moodleAccountStoreProvider);
     final token = await store.readToken();
     final account = state.valueOrNull;
@@ -422,6 +470,7 @@ class MoodleAccountNotifier extends AsyncNotifier<MoodleAccount?> {
   /// Background-friendly sync on app open; errors are swallowed.
   Future<void> syncIfStale() async {
     try {
+      if (!ref.read(canEditProvider)) return;
       final account = await future;
       if (account == null || ref.read(moodleSyncingProvider)) return;
       final last = account.lastSyncAt;
@@ -500,19 +549,52 @@ class LicenseStateNotifier extends AsyncNotifier<LicenseState> {
   @override
   Future<LicenseState> build() async {
     final client = ref.watch(licenseClientProvider);
-    return client.revalidateIfNeeded();
+    return client.bootstrap();
   }
 
-  Future<LicenseState> activate(String serialKey) async {
-    state = const AsyncLoading();
+  Future<AccountActionResult> signIn({
+    required String email,
+    required String password,
+  }) async {
     final client = ref.read(licenseClientProvider);
-    final next = await client.activateSerialKey(serialKey);
+    final result = await client.signInWithEmail(
+      email: email,
+      password: password,
+    );
+    state = AsyncData(result.licenseState);
+    return result;
+  }
+
+  Future<AccountActionResult> signUp({
+    required String email,
+    required String password,
+  }) async {
+    final client = ref.read(licenseClientProvider);
+    final result = await client.signUpWithEmail(
+      email: email,
+      password: password,
+    );
+    state = AsyncData(result.licenseState);
+    return result;
+  }
+
+  Future<AccountActionResult> redeemKey(String serialKey) async {
+    final client = ref.read(licenseClientProvider);
+    final result = await client.redeemSerialKey(serialKey);
+    state = AsyncData(result.licenseState);
+    return result;
+  }
+
+  Future<void> signOut() async {
+    final client = ref.read(licenseClientProvider);
+    final next = await client.signOut();
     state = AsyncData(next);
-    return next;
   }
 
   Future<void> refreshLicense() async {
+    state = const AsyncLoading();
     final client = ref.read(licenseClientProvider);
-    state = AsyncData(await client.revalidateIfNeeded());
+    final next = await client.bootstrap();
+    state = AsyncData(next);
   }
 }

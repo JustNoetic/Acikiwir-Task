@@ -5,6 +5,7 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/deadline_picker.dart';
 import '../../domain/models/personal_task.dart';
 import '../../providers.dart';
+import '../account/account_paywall_sheet.dart';
 import '../tasks/moodle_task_sheet.dart';
 
 /// Quick-add (and edit) sheet. Built for the < 30 s capture goal: title is
@@ -113,6 +114,13 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
   }
 
   Future<void> _save() async {
+    if (!requireWriteAccess(
+      context,
+      ref,
+      reason: 'Aktifkan akun untuk menyimpan perubahan tugas.',
+    )) {
+      return;
+    }
     final title = _title.text.trim();
     if (title.isEmpty || _saving) return;
     setState(() => _saving = true);
@@ -151,6 +159,13 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
   }
 
   Future<void> _delete() async {
+    if (!requireWriteAccess(
+      context,
+      ref,
+      reason: 'Aktifkan akun untuk menghapus tugas.',
+    )) {
+      return;
+    }
     final task = widget.task!;
     final notifier = ref.read(personalTasksProvider.notifier);
     Navigator.pop(context);
@@ -170,6 +185,7 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final canEdit = ref.watch(canEditProvider);
     final courses = _courseChoices()
         .where((c) => c.toLowerCase() != _course.text.trim().toLowerCase())
         .toList();
@@ -180,8 +196,12 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SheetHeader(
-            title: _editing ? 'Ubah tugas' : 'Tugas baru',
-            trailing: _editing
+            title: !canEdit
+                ? 'Detail tugas'
+                : _editing
+                    ? 'Ubah tugas'
+                    : 'Tugas baru',
+            trailing: _editing && canEdit
                 ? IconButton(
                     tooltip: 'Hapus tugas',
                     onPressed: _delete,
@@ -191,23 +211,25 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
           ),
           TextField(
             controller: _title,
-            autofocus: !_editing,
+            readOnly: !canEdit,
+            autofocus: !_editing && canEdit,
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _save(),
+            onSubmitted: (_) => canEdit ? _save() : null,
             style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
             decoration: const InputDecoration(hintText: 'Mau ngerjain apa?'),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _course,
+            readOnly: !canEdit,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _save(),
+            onSubmitted: (_) => canEdit ? _save() : null,
             decoration: InputDecoration(
               hintText: 'Mata kuliah (opsional)',
               prefixIcon: const Icon(Icons.school_outlined),
-              suffixIcon: _course.text.isEmpty
+              suffixIcon: !canEdit || _course.text.isEmpty
                   ? null
                   : IconButton(
                       tooltip: 'Hapus matkul',
@@ -216,7 +238,7 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
                     ),
             ),
           ),
-          if (courses.isNotEmpty) ...[
+          if (canEdit && courses.isNotEmpty) ...[
             const SizedBox(height: 8),
             SizedBox(
               height: 36,
@@ -236,7 +258,7 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
             ),
           ],
           const SizedBox(height: 16),
-          if (!_showNotes)
+          if (!_showNotes && canEdit)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -249,9 +271,10 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
                 ),
               ),
             )
-          else ...[
+          else if (_showNotes) ...[
             TextField(
               controller: _notes,
+              readOnly: !canEdit,
               minLines: 2,
               maxLines: 4,
               textCapitalization: TextCapitalization.sentences,
@@ -264,7 +287,16 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
           const SizedBox(height: 16),
           Text('Tenggat', style: theme.textTheme.labelLarge),
           const SizedBox(height: 10),
-          DeadlinePicker(value: _due, onChanged: (v) => setState(() => _due = v)),
+          IgnorePointer(
+            ignoring: !canEdit,
+            child: Opacity(
+              opacity: canEdit ? 1.0 : 0.65,
+              child: DeadlinePicker(
+                value: _due,
+                onChanged: (v) => setState(() => _due = v),
+              ),
+            ),
+          ),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -282,14 +314,27 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
             ],
           ),
           const SizedBox(height: 20),
-          FilledButton(
-            onPressed: _title.text.trim().isEmpty || _saving ? null : _save,
-            child: Text(_saving
-                ? 'Menyimpan…'
-                : _editing
-                    ? 'Simpan perubahan'
-                    : 'Simpan'),
-          ),
+          if (canEdit)
+            FilledButton(
+              onPressed: _title.text.trim().isEmpty || _saving ? null : _save,
+              child: Text(_saving
+                  ? 'Menyimpan…'
+                  : _editing
+                      ? 'Simpan perubahan'
+                      : 'Simpan'),
+            )
+          else
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                AccountPaywallSheet.show(
+                  context,
+                  reason: 'Mode baca saja aktif. Aktifkan akun untuk mengubah tugas.',
+                );
+              },
+              icon: const Icon(Icons.lock_open_rounded),
+              label: const Text('Aktifkan untuk mengubah'),
+            ),
         ],
       ),
     );

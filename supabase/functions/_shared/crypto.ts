@@ -1,5 +1,11 @@
+export type TokenKind = "trial" | "paid";
+
 export interface LicenseTokenPayload {
+  kind?: TokenKind;
   license_id: string;
+  user_id?: string | null;
+  email?: string | null;
+  plan?: string | null;
   device_id_hash: string;
   issued_at: string;
   expires_at: string;
@@ -9,6 +15,12 @@ export interface LicenseTokenPayload {
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
+
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+
+export function isValidSha256Hex(value: string | undefined | null): value is string {
+  return typeof value === "string" && SHA256_HEX_RE.test(value);
+}
 
 /** Computes lowercase hex SHA-256 digest of a UTF-8 string. */
 export async function sha256Hex(input: string): Promise<string> {
@@ -113,22 +125,63 @@ export async function verifyLicenseToken(
   }
 }
 
-/** Builds a fresh LicenseTokenPayload with 7-day revalidation and 14-day grace. */
+/** Builds a signed paid token with 7-day revalidation and 14-day offline grace. */
 export function buildLicensePayload(
   licenseId: string,
   deviceIdHash: string,
   licenseExpiresAtIso: string,
   now: Date = new Date(),
+  options?: {
+    userId?: string | null;
+    email?: string | null;
+    plan?: string | null;
+  },
 ): LicenseTokenPayload {
-  const revalidateAfter = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-  const graceUntil = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+  const expiresMs = new Date(licenseExpiresAtIso).getTime();
+  const revalidateMs = Math.min(
+    expiresMs,
+    now.getTime() + 7 * 24 * 60 * 60 * 1000,
+  );
+  const graceMs = Math.min(
+    expiresMs,
+    now.getTime() + 14 * 24 * 60 * 60 * 1000,
+  );
 
   return {
+    kind: "paid",
     license_id: licenseId,
+    user_id: options?.userId ?? null,
+    email: options?.email ?? null,
+    plan: options?.plan ?? "premium",
     device_id_hash: deviceIdHash,
     issued_at: now.toISOString(),
-    expires_at: licenseExpiresAtIso,
-    revalidate_after: revalidateAfter.toISOString(),
-    grace_until: graceUntil.toISOString(),
+    expires_at: new Date(expiresMs).toISOString(),
+    revalidate_after: new Date(revalidateMs).toISOString(),
+    grace_until: new Date(graceMs).toISOString(),
+  };
+}
+
+/** Builds a signed 7-day device-bound trial token (no grace period past expiry). */
+export function buildTrialPayload(
+  deviceIdHash: string,
+  trialExpiresAtIso: string,
+  now: Date = new Date(),
+  options?: {
+    userId?: string | null;
+    email?: string | null;
+  },
+): LicenseTokenPayload {
+  const expiresIso = new Date(trialExpiresAtIso).toISOString();
+  return {
+    kind: "trial",
+    license_id: `trial:${deviceIdHash.slice(0, 16)}`,
+    user_id: options?.userId ?? null,
+    email: options?.email ?? null,
+    plan: "trial",
+    device_id_hash: deviceIdHash,
+    issued_at: now.toISOString(),
+    expires_at: expiresIso,
+    revalidate_after: expiresIso,
+    grace_until: expiresIso,
   };
 }

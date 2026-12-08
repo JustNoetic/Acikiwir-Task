@@ -1,4 +1,8 @@
-import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  createClient,
+  SupabaseClient,
+  User,
+} from "https://esm.sh/@supabase/supabase-js@2";
 
 export const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -28,4 +32,21 @@ export function createAdminClient(): SupabaseClient {
   return createClient(url, serviceKey, {
     auth: { persistSession: false },
   });
+}
+
+/** Validates the Authorization Bearer token and returns the authenticated user. */
+export async function getAuthenticatedUser(
+  req: Request,
+  supabase: SupabaseClient,
+): Promise<User | null> {
+  const authHeader = req.headers.get("Authorization") ??
+    req.headers.get("authorization");
+  if (!authHeader) return null;
+
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match || !match[1]) return null;
+
+  const { data, error } = await supabase.auth.getUser(match[1].trim());
+  if (error || !data?.user) return null;
+  return data.user;
 }

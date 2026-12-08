@@ -13,6 +13,15 @@ major_version = 15
 [realtime]
 enabled = true
 
+[functions.start-trial]
+verify_jwt = false
+
+[functions.sync-entitlement]
+verify_jwt = false
+
+[functions.redeem-key]
+verify_jwt = false
+
 [functions.activate-license]
 verify_jwt = false
 

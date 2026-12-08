@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format/due_format.dart';
 import '../../core/widgets/common.dart';
+import '../../domain/models/license_state.dart';
 import '../../providers.dart';
+import '../account/account_paywall_sheet.dart';
 import '../courses/courses_screen.dart';
 import '../courses/moodle_login_sheet.dart';
 
@@ -120,6 +122,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               const SectionLabel('Ringkasan lokal'),
               const _LocalOverviewCard(),
+              const SectionLabel('Akun & akses'),
+              const _SettingsSectionCard(children: [_AccountAccessTile()]),
               const SectionLabel('Moodle'),
               const _SettingsSectionCard(children: [_MoodleAccountTile()]),
               const SectionLabel('Tampilan'),
@@ -282,11 +286,114 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.invalidate(moodleAccountProvider);
     ref.invalidate(activeDaysProvider);
     ref.invalidate(themeModeProvider);
+    ref.invalidate(licenseStateProvider);
 
     if (mounted) {
       setState(() => _lockEnabled = false);
       showAppSnack(this.context, 'Seluruh data di HP ini sudah dihapus.');
     }
+  }
+}
+
+class _AccountAccessTile extends ConsumerWidget {
+  const _AccountAccessTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final license =
+        ref.watch(licenseStateProvider).valueOrNull ?? const LicenseState.unverified();
+    final days = license.daysRemainingAt(DateTime.now());
+
+    final (IconData icon, String title, String subtitle, Color badgeBg, Color badgeFg, String badgeText) =
+        switch (license.status) {
+      LicenseStatus.active || LicenseStatus.gracePeriod => (
+          Icons.verified_outlined,
+          license.userEmail ?? 'Akun aktif',
+          license.expiresAt != null
+              ? 'Aktif hingga ${DueFormat.longDate(license.expiresAt!)}'
+              : 'Seluruh fitur terbuka.',
+          scheme.primaryContainer,
+          scheme.onPrimaryContainer,
+          'Aktif',
+        ),
+      LicenseStatus.trial => (
+          Icons.timelapse_rounded,
+          license.userEmail ?? 'Belum masuk akun',
+          days != null
+              ? 'Uji coba perangkat tersisa $days hari.'
+              : 'Uji coba 7 hari sedang berjalan.',
+          scheme.secondaryContainer,
+          scheme.onSecondaryContainer,
+          'Uji coba',
+        ),
+      LicenseStatus.trialExpired => (
+          Icons.lock_outline_rounded,
+          'Masa uji coba berakhir',
+          'Mode baca saja. Masuk dan aktifkan akun untuk mengubah data.',
+          scheme.errorContainer,
+          scheme.onErrorContainer,
+          'Baca saja',
+        ),
+      LicenseStatus.unpaid => (
+          Icons.lock_outline_rounded,
+          license.userEmail ?? 'Akun belum aktif',
+          'Mode baca saja. Tebus serial key untuk membuka akses penuh.',
+          scheme.errorContainer,
+          scheme.onErrorContainer,
+          'Baca saja',
+        ),
+      LicenseStatus.expired || LicenseStatus.revoked => (
+          Icons.lock_outline_rounded,
+          license.userEmail ?? 'Akses berakhir',
+          license.errorMessage ?? 'Mode baca saja.',
+          scheme.errorContainer,
+          scheme.onErrorContainer,
+          'Baca saja',
+        ),
+      LicenseStatus.unverified => (
+          Icons.account_circle_outlined,
+          'Belum terverifikasi',
+          'Masuk akun atau sambungkan internet untuk verifikasi.',
+          scheme.surfaceContainerHigh,
+          scheme.onSurfaceVariant,
+          'Offline',
+        ),
+    };
+
+    return ListTile(
+      leading: Icon(icon, color: badgeFg),
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: badgeBg,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              badgeText,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: badgeFg,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => AccountPaywallSheet.show(context),
+    );
   }
 }
 
@@ -305,7 +412,16 @@ class _MoodleAccountTile extends ConsumerWidget {
         title: const Text('Hubungkan Moodle UNAI'),
         subtitle: const Text('Ambil matkul dan tugas otomatis.'),
         trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: () => showMoodleLoginSheet(context),
+        onTap: () {
+          if (!requireWriteAccess(
+            context,
+            ref,
+            reason: 'Aktifkan akun untuk menghubungkan Moodle.',
+          )) {
+            return;
+          }
+          showMoodleLoginSheet(context);
+        },
       );
     }
 
@@ -327,7 +443,18 @@ class _MoodleAccountTile extends ConsumerWidget {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: syncing ? null : () => syncMoodleWithFeedback(context, ref),
+                  onPressed: syncing
+                      ? null
+                      : () {
+                          if (!requireWriteAccess(
+                            context,
+                            ref,
+                            reason: 'Aktifkan akun untuk menyinkronkan Moodle.',
+                          )) {
+                            return;
+                          }
+                          syncMoodleWithFeedback(context, ref);
+                        },
                   icon: const Icon(Icons.sync_rounded),
                   label: const Text('Sinkronkan'),
                 ),

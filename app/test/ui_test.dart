@@ -1,6 +1,7 @@
 import 'package:acikiwir_tasks/core/format/due_format.dart';
 import 'package:acikiwir_tasks/core/theme/app_theme.dart';
 import 'package:acikiwir_tasks/domain/models/course.dart';
+import 'package:acikiwir_tasks/domain/models/license_state.dart';
 import 'package:acikiwir_tasks/domain/models/personal_task.dart';
 import 'package:acikiwir_tasks/features/courses/course_detail_screen.dart';
 import 'package:acikiwir_tasks/features/courses/courses_screen.dart';
@@ -37,6 +38,17 @@ class _FakeMoodle extends MoodleAccountNotifier {
   final MoodleAccount? account;
   @override
   Future<MoodleAccount?> build() async => account;
+}
+
+class _FakeActiveLicense extends LicenseStateNotifier {
+  @override
+  Future<LicenseState> build() async => LicenseState(
+        status: LicenseStatus.active,
+        isSignedIn: true,
+        userEmail: 'test@acikiwir.id',
+        plan: 'semester',
+        expiresAt: DateTime.now().add(const Duration(days: 90)),
+      );
 }
 
 class _FakeSubmissions extends MoodleSubmissionService {
@@ -238,6 +250,7 @@ void main() {
             personalTasksProvider.overrideWith(() => _FakeTasks(tasks)),
             activeDaysProvider.overrideWith((ref) async => 12),
             moodleSubmissionServiceProvider.overrideWithValue(submissions ?? _FakeSubmissions()),
+            licenseStateProvider.overrideWith(_FakeActiveLicense.new),
           ],
           child: MaterialApp(theme: theme, home: screen),
         );
@@ -251,7 +264,7 @@ void main() {
         await tester.pumpWidget(app(const PriorityDashboardScreen(), theme));
         await tester.pumpAndSettle();
 
-        expect(find.text('Tugasmu'), findsOneWidget);
+        expect(find.text('Manajemen Tugas'), findsOneWidget);
         expect(find.text('Terlambat'), findsOneWidget);
         expect(find.text('Hari ini'), findsOneWidget);
         expect(find.text('1 terlambat'), findsOneWidget);

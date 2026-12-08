@@ -6,6 +6,7 @@ import 'core/format/due_format.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/common.dart';
 import 'domain/models/personal_task.dart';
+import 'features/account/account_paywall_sheet.dart';
 import 'features/courses/courses_screen.dart';
 import 'features/dashboard/priority_dashboard_screen.dart';
 import 'features/settings/settings_screen.dart';
@@ -91,11 +92,57 @@ class _AcikiwirAppState extends ConsumerState<AcikiwirApp> {
       );
     }
 
+    final licenseAsync = ref.watch(licenseStateProvider);
+    final license = licenseAsync.valueOrNull;
+
+    if (license == null) {
+      if (licenseAsync.hasError) {
+        return _ActivationGateScreen(
+          key: const ValueKey('activation-error'),
+          checking: false,
+          errorMessage: friendlyError(licenseAsync.error!),
+          onRetry: () => ref.read(licenseStateProvider.notifier).refreshLicense(),
+        );
+      }
+      return _ActivationGateScreen(
+        key: const ValueKey('activation-loading'),
+        checking: true,
+        onRetry: () => ref.read(licenseStateProvider.notifier).refreshLicense(),
+      );
+    }
+
+    if (license.requiresInitialActivation) {
+      return _ActivationGateScreen(
+        key: const ValueKey('activation-gate'),
+        checking: licenseAsync.isLoading,
+        errorMessage: license.errorMessage,
+        onRetry: () => ref.read(licenseStateProvider.notifier).refreshLicense(),
+      );
+    }
+
     const screens = [
       PriorityDashboardScreen(),
       CoursesScreen(),
       SettingsScreen(),
     ];
+
+    final showAccessBanner = !license.isPaid && !license.requiresInitialActivation;
+
+    Widget tabbedBody = IndexedStack(index: _tabIndex, children: screens);
+    if (showAccessBanner) {
+      tabbedBody = Column(
+        children: [
+          const AccessStatusBanner(),
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: tabbedBody,
+            ),
+          ),
+        ],
+      );
+    }
 
     final urgentCount = _urgentTaskCount();
     final width = MediaQuery.sizeOf(context).width;
@@ -160,9 +207,7 @@ class _AcikiwirAppState extends ConsumerState<AcikiwirApp> {
               ],
             ),
             VerticalDivider(width: 1, thickness: 1, color: scheme.outlineVariant),
-            Expanded(
-              child: IndexedStack(index: _tabIndex, children: screens),
-            ),
+            Expanded(child: tabbedBody),
           ],
         ),
       );
@@ -170,7 +215,7 @@ class _AcikiwirAppState extends ConsumerState<AcikiwirApp> {
 
     return Scaffold(
       key: const ValueKey('home'),
-      body: IndexedStack(index: _tabIndex, children: screens),
+      body: tabbedBody,
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
           border: Border(
@@ -271,6 +316,110 @@ class _LockScreen extends StatelessWidget {
                       ),
                     ],
                   ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// First-launch online gate: requires internet once to bind the 7-day device
+/// trial on Supabase (or lets returning users sign in immediately).
+class _ActivationGateScreen extends StatelessWidget {
+  const _ActivationGateScreen({
+    super.key,
+    required this.checking,
+    required this.onRetry,
+    this.errorMessage,
+  });
+
+  final bool checking;
+  final VoidCallback onRetry;
+  final String? errorMessage;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Spacer(flex: 2),
+                  const BrandMark(size: 84),
+                  const SizedBox(height: 22),
+                  Text('Acikiwir Tasks', style: theme.textTheme.headlineSmall),
+                  const SizedBox(height: 10),
+                  Text(
+                    checking
+                        ? 'Memeriksa akses perangkat…'
+                        : 'Sambungkan ke internet satu kali untuk mengaktifkan '
+                            'uji coba gratis 7 hari di perangkat ini, atau masuk ke akunmu.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (!checking && errorMessage != null && errorMessage!.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.errorContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        errorMessage!,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const Spacer(flex: 2),
+                  if (checking)
+                    const SizedBox(
+                      height: 56,
+                      child: Center(
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2.5),
+                        ),
+                      ),
+                    )
+                  else ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: onRetry,
+                        icon: const Icon(Icons.wifi_rounded),
+                        label: const Text('Aktifkan uji coba 7 hari'),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () => AccountPaywallSheet.show(context),
+                        icon: const Icon(Icons.login_rounded),
+                        label: const Text('Masuk / Daftar akun'),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
