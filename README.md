@@ -1,14 +1,14 @@
-# Acikiwir Tasks — Local-First Academic Task Manager
+# Acikiwir Tasks — Pengelola Tugas Akademik Local-First
 
-A task app for students (Kelompok Acikiwir, SI243632). Tasks live encrypted on the phone and work offline. Courses, assignments and quizzes are imported from the campus Moodle (moodle.unai.edu), and assignments can be submitted from the app.
+Aplikasi pengelola tugas untuk mahasiswa (Kelompok Acikiwir, SI243632). Seluruh tugas dan mata kuliah tersimpan terenkripsi di perangkat dan dapat digunakan secara offline. Mata kuliah, tugas, dan kuis dapat diimpor dari Moodle kampus (`moodle.unai.edu`), serta tugas dapat langsung dikumpulkan dari dalam aplikasi.
 
-The architecture follows [TGS-11_Acikiwir_Minggu12.docx](./TGS-11_Acikiwir_Minggu12.docx). UI screenshots are in [docs/ui-screens](./docs/ui-screens).
+Arsitektur awal mengacu pada [TGS-11_Acikiwir_Minggu12.docx](./TGS-11_Acikiwir_Minggu12.docx). Tangkapan layar UI tersedia di [docs/ui-screens](./docs/ui-screens) *(beberapa tangkapan layar lama masih menyertakan tab Kelompok yang kini telah dihapus)*.
 
 ---
 
-## Quick start: build the APK (Windows)
+## Mulai Cepat: Build APK (Windows)
 
-Everything needed to build is in `.toolchain/` at the repo root. It is git-ignored, so copy it over on a new machine or install the same versions yourself (see [Toolchain](#toolchain)). Nothing has to be installed system-wide, but `flutter` and `java` are **not** on PATH, so set these for the shell first:
+Seluruh alat yang dibutuhkan untuk build berada di folder `.toolchain/` (di-ignore oleh Git, sehingga perlu disalin atau dipasang dengan versi yang sama di mesin baru — lihat [Toolchain](#toolchain)). Tidak perlu instalasi global; cukup atur variabel lingkungan di PowerShell sebelum menjalankan Flutter:
 
 ```powershell
 $env:JAVA_HOME = "E:\Software\Android\.toolchain\jdk17"
@@ -16,38 +16,52 @@ $env:ANDROID_HOME = "E:\Software\Android\.toolchain\android-sdk"
 $env:Path = "$env:JAVA_HOME\bin;E:\Software\Android\.toolchain\flutter\bin;$env:Path"
 ```
 
-Then from `app/`:
+Lalu dari folder `app/`:
 
 ```powershell
-cd E:\Software\Android\app
+cd app
 flutter pub get
 flutter test
-flutter build apk --release
+flutter build apk --release --dart-define-from-file=../app.env
 ```
 
-The APK is written to `app\build\app\outputs\flutter-apk\app-release.apk` (about 115 MB, all ABIs). Copy it to the phone and install. Smaller per-ABI APKs: `flutter build apk --release --split-per-abi`.
+APK akan dihasilkan di `app\build\app\outputs\flutter-apk\app-release.apk` (sekitar 80 MB untuk semua ABI). Salin ke HP untuk dipasang. Untuk APK per-ABI yang lebih kecil, gunakan:
 
-If the build stops with *"JAVA_HOME is not set and no 'java' command could be found"*, the first block was not run in that shell.
+```powershell
+flutter build apk --release --split-per-abi --dart-define-from-file=../app.env
+```
 
-Git Bash works too:
+Jika build berhenti dengan pesan *"JAVA_HOME is not set and no 'java' command could be found"*, artinya blok variabel lingkungan di atas belum dijalankan pada sesi shell tersebut.
+
+Perintah yang sama di Git Bash:
 
 ```bash
 export JAVA_HOME="E:/Software/Android/.toolchain/jdk17"
 export ANDROID_HOME="E:/Software/Android/.toolchain/android-sdk"
 export PATH="/e/Software/Android/.toolchain/jdk17/bin:/e/Software/Android/.toolchain/flutter/bin:$PATH"
-cd app && flutter build apk --release
+cd app && flutter build apk --release --dart-define-from-file=../app.env
 ```
 
-### Optional build settings (`--dart-define`)
+### Konfigurasi Build (`--dart-define` / `app.env`)
 
-The everyday APK is built **without** any of these. Moodle works without them. `LICENSE_PUBLIC_KEY_B64` is unused while the paywall is off (see [Licensing](#licensing-paused)).
+Konfigurasi lingkungan disuntikkan saat waktu kompilasi menggunakan `--dart-define` atau file `--dart-define-from-file=../app.env`.
 
-| Define | Purpose | Default |
+| Variabel | Fungsi | Default |
 |---|---|---|
-| `SUPABASE_URL` | Supabase project URL | empty (cloud features off) |
-| `SUPABASE_ANON_KEY` | Supabase anon key | empty |
-| `LICENSE_PUBLIC_KEY_B64` | Ed25519 SPKI public key for offline license checks | empty |
-| `MOODLE_URL` | Moodle site | `https://moodle.unai.edu` |
+| `SUPABASE_URL` | URL proyek Supabase untuk akun, uji coba, pembayaran & lisensi | kosong |
+| `SUPABASE_ANON_KEY` | Publishable / anon key Supabase | kosong |
+| `LICENSE_PUBLIC_KEY_B64` | Kunci publik Ed25519 (SPKI base64) untuk verifikasi token lisensi offline | kosong |
+| `MOODLE_URL` | Alamat situs Moodle kampus | `https://moodle.unai.edu` |
+
+Contoh isi `app.env` di root repositori (jangan pernah commit kunci asli; `.env*` dan `app.env` sudah masuk `.gitignore`):
+
+```env
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_ANON_KEY=<anon-key>
+LICENSE_PUBLIC_KEY_B64=<spki-b64>
+```
+
+Atau disuntikkan langsung lewat argumen CLI:
 
 ```powershell
 flutter build apk --release `
@@ -56,42 +70,40 @@ flutter build apk --release `
   --dart-define=LICENSE_PUBLIC_KEY_B64=<spki-b64>
 ```
 
-Never commit real keys. `.env*` files are git-ignored.
+### Menjalankan di HP Saat Pengembangan
 
-### Running on a phone during development
-
-With USB debugging on and the phone plugged in:
+Aktifkan USB debugging dan hubungkan HP ke komputer:
 
 ```powershell
 flutter devices
-flutter run            # debug, hot reload
-flutter run --release  # closer to the real APK
+flutter run --dart-define-from-file=../app.env            # debug, hot reload
+flutter run --release --dart-define-from-file=../app.env  # mendekati APK rilis
 ```
 
 ---
 
 ## Toolchain
 
-| Tool | Version | Location |
+| Alat | Versi | Lokasi |
 |---|---|---|
 | Flutter | 3.50.1 stable (Dart 3.14) | `.toolchain/flutter` |
 | JDK | OpenJDK 17 | `.toolchain/jdk17` |
 | Android SDK | platforms, build-tools, NDK, cmdline-tools | `.toolchain/android-sdk` |
 
-### Build quirks to know about
+### Catatan Khusus Build (Gradle & Android)
 
-These live in the Gradle files. Keep them when upgrading plugins or the Android Gradle Plugin (AGP).
+Pengaturan berikut berada di file Gradle/Manifest dan perlu dipertahankan saat memperbarui plugin atau Android Gradle Plugin (AGP):
 
-- **file_picker 11 + `android.builtInKotlin=false`.** file_picker expects AGP 9's built-in Kotlin, so nothing compiles its Kotlin sources. `app/android/build.gradle.kts` applies the Kotlin plugin to that one module by hand. Without it the release build fails or the file picker crashes.
-- **Release "lint vital" is off.** It crashes on `webview_flutter_android`'s generated Kotlin under JDK 17, because lint calls a Java 21 API. Run `gradlew lint` with JDK 21 when lint results are needed.
-- **Minify is off, and release is signed with the debug key.** That is fine for sideloaded alpha builds. A Play Store build needs a real keystore: add a `signingConfigs` block in `app/android/app/build.gradle.kts`.
-- **Storage permissions are stripped** in `AndroidManifest.xml`. `open_filex` asks for them, but the app only opens files from its own cache. Saving uses the system "save as" dialog, which needs no permission.
-- **No Windows runner yet.** The code is cross-platform, but `app/windows/` hasn't been generated. Run `flutter create . --platforms=windows --project-name acikiwir_tasks --org id.acikiwir` inside `app/` to add it, which doesn't touch `lib/` or `pubspec.yaml`.
-- **Adding packages offline:** `flutter pub get --offline` works when the package is already in the local pub cache (`%LOCALAPPDATA%\Pub\Cache`).
+- **`file_picker` 11 + `android.builtInKotlin=false`.** `file_picker` mengharapkan built-in Kotlin dari AGP 9 sehingga sumber Kotlin-nya tidak ikut dikompilasi. File `app/android/build.gradle.kts` menerapkan plugin Kotlin secara manual pada modul tersebut. Tanpa ini, build rilis akan gagal atau pemilih file akan crash.
+- **"Lint vital" rilis dimatikan.** Lint vital crash pada kode Kotlin yang dihasilkan `webview_flutter_android` di bawah JDK 17 karena memanggil API Java 21. Jalankan `gradlew lint` dengan JDK 21 jika hasil lint diperlukan.
+- **Minify dimatikan, dan rilis ditandatangani dengan debug key.** Cukup untuk distribusi APK langsung (*sideload*). Untuk rilis Play Store, tambahkan blok `signingConfigs` dengan keystore asli di `app/android/app/build.gradle.kts`.
+- **Izin penyimpanan dihapus** di `AndroidManifest.xml`. `open_filex` memintanya secara default, tetapi aplikasi hanya membuka file dari cache internalnya sendiri. Menyimpan file memakai dialog "Simpan sebagai" milik sistem yang tidak memerlukan izin penyimpanan.
+- **Belum ada runner Windows.** Kode bersifat lintas platform, tetapi folder `app/windows/` belum dibuat. Jalankan `flutter create . --platforms=windows --project-name acikiwir_tasks --org id.acikiwir` di dalam `app/` jika diperlukan (tidak mengubah `lib/` atau `pubspec.yaml`).
+- **Menambah paket secara offline:** `flutter pub get --offline` dapat digunakan jika paket sudah ada di cache lokal (`%LOCALAPPDATA%\Pub\Cache`).
 
 ---
 
-## Testing
+## Pengujian
 
 ```powershell
 cd app
@@ -100,140 +112,167 @@ flutter test
 flutter test test/moodle_test.dart
 ```
 
-`flutter analyze` lists about 20 `deprecated_member_use` infos, for `package:flutter/material.dart`, which Flutter 3.47+ is moving to `material_ui`. These are expected. Anything else is a real issue.
+`flutter analyze` akan menampilkan sekitar 20 info `deprecated_member_use` untuk `package:flutter/material.dart` (transisi Flutter 3.47+ ke `material_ui`). Info tersebut wajar; pesan selain itu adalah masalah nyata yang perlu diperbaiki.
 
-| Test file | Covers |
+| File tes | Cakupan |
 |---|---|
-| `ui_test.dart` | Every main screen in light and dark at phone size (no overflow), date wording |
-| `moodle_test.dart` | Moodle API parsing, mapping to tasks, sync rules |
-| `moodle_submit_test.dart` | Uploads, save/submit, remove submission, file types, in-app sign-in |
-| `submission_tracker_test.dart` | Background confirmation of submissions, "Tidak kumpul" rules, course stats |
-| `moodle_html_test.dart` | Rendering Moodle HTML (tables, lists, links, multilang) |
-| `priority_engine_test.dart` | Deadline sorting and manual order |
-| `database_and_lock_test.dart`, `license_state_test.dart` | Storage, app lock, license rules |
+| `ui_test.dart` | Seluruh layar utama dalam mode terang dan gelap pada ukuran layar HP (bebas overflow) serta format tanggal |
+| `improvements_test.dart` | Kalender akademik (minggu/bulan), pencarian & filter tugas/matkul, catatan pribadi, tema, navigasi adaptif |
+| `paywall_test.dart` | Alur akun, gerbang aktivasi awal, mode baca-saja (*read-only*), checkout QRIS, dan penukaran serial key |
+| `license_state_test.dart` | Evaluasi token uji coba & berbayar, verifikasi Ed25519, masa tenggang 14 hari, deteksi mundur jam perangkat |
+| `moodle_test.dart` | Parsing API Moodle, pemetaan tugas/kuis, aturan sinkronisasi |
+| `moodle_submit_test.dart` | Unggah file, simpan/kirim tugas, hapus kiriman, validasi tipe file, login web in-app |
+| `submission_tracker_test.dart` | Konfirmasi kiriman di latar belakang, aturan "Tidak kumpul", statistik mata kuliah |
+| `moodle_html_test.dart` | Rendering HTML Moodle (tabel, daftar, tautan, tag multilang) |
+| `priority_engine_test.dart` | Pengurutan prioritas berdasarkan tenggat dan urutan manual |
+| `database_and_lock_test.dart` | Konkurensi basis data SQLCipher, kunci biometrik/PIN, dan pemulihan hapus data |
+| `widget_test.dart` | Hashing SHA-256 pada `CryptoService` |
 
 ---
 
-## Architecture
+## Arsitektur
 
-1. **Front end (`app/lib/features/`).** Flutter screens:
-   - **Tugas:** the priority dashboard.
-   - **Matkul:** courses, including Moodle.
-   - **Pengaturan:** Moodle account, app lock and privacy settings.
-2. **Local back end (`app/lib/core/`, `app/lib/services/`).**
-   - **Priority & reminders:** sorting by deadline urgency, with manual reorder. Local notifications at H-3 and H-1 (3 days and 1 day before the deadline). Done tasks are archived after one year.
-   - **License client (dormant):** offline Ed25519 verification, revalidation every 7 days, a 14-day offline grace period, and at most 2 devices per serial key. Not used by the demo build; see [Licensing](#licensing-paused).
-   - **Moodle (`services/moodle/`):** login, sync, file downloads and submission. See below.
-3. **Local database (`app/lib/data/local/`).** SQLite encrypted with SQLCipher (`sqflite_sqlcipher`). The key is kept in `flutter_secure_storage` and gated by device PIN or biometrics (`local_auth`). Personal tasks never leave the device.
-4. **Cloud (`supabase/`).** Supabase PostgreSQL in the Singapore region holds **only** license metadata, plus Edge Functions (`activate-license`, `validate-license`, `revoke-device`).
-
----
-
-## Moodle integration (moodle.unai.edu)
-
-- **Login:** username and password through `login/token.php` with the `moodle_mobile_app` service. UNAI has mobile web services on and no SSO. **The password is never stored.** Only the token and private token are kept, in secure storage.
-- **Sync:** pulls in-progress courses, assignments and quizzes. It runs when the app opens (if the last sync is old) and on pull-to-refresh. Moodle owns the title, deadline, description and attachments. The user owns the checkbox, order and whether a task is hidden.
-- **Descriptions:** stored as Moodle HTML and drawn by `core/widgets/moodle_html.dart`, which handles tables, emphasis, lists and links. Colours from Moodle are ignored so dark mode stays readable.
-- **Completion rules:**
-  - Assignments are ticked by the user. The exceptions are tasks already submitted on first import, and tasks graded without a submission.
-  - Quizzes complete themselves once attempted or closed. A quiz that closed unattempted shows "Terlewat".
-  - **"Tidak kumpul":** never submitted and past the cut-off. It counts toward a course's total but never toward its next-due pill, and its section folds.
-- **Files:** downloaded with the token into the app cache and opened in another app, or saved through the system "save as" dialog.
-- **In-app browser:** signs in on its own with `tool_mobile_get_autologin_key`. Moodle allows one key per 6 minutes. A button opens the phone's own browser instead.
-- **Submitting:**
-  - Files and online text go through `mod_assign_save_submission`, then `submit_for_grading` when the assignment requires it.
-  - UNAI's Moodle often hangs on save even though it stored the work. So the screen closes once the request is sent, and `SubmissionTracker` checks the status in the background.
-  - Submitted work opens read-only, with **Ubah kiriman** (edit) and a delete button. Delete uses `mod_assign_remove_submission` (Moodle 4.0+). Both appear only while Moodle allows changes.
-- **Before wider use:** tell UNAI IT. The app identifies itself as MoodleMobile-compatible.
+1. **Antarmuka (`app/lib/features/`).** Layar Flutter dengan navigasi adaptif (`NavigationBar` di HP, `NavigationRail` di layar lebar):
+   - **Tugas (`dashboard/`):** dasbor prioritas tenggat, tampilan kalender akademik (minggu/bulan), pencarian, filter, urutan manual (*drag & drop*), dan catatan pribadi.
+   - **Matkul (`courses/`):** daftar mata kuliah manual maupun dari Moodle, halaman detail matkul, dan lembar login Moodle.
+   - **Moodle (`tasks/`, `moodle/`):** kartu tugas, lembar detail tugas & kuis Moodle, layar pengumpulan tugas dengan pelacak latar belakang (`SubmissionTracker`), browser in-app, dan pengunduh lampiran.
+   - **Akun & Akses (`account/`):** lembar akun, pendaftaran/masuk email, status uji coba/langganan, pembayaran QRIS Midtrans, dan penukaran serial key.
+   - **Pengaturan (`settings/`):** ringkasan lokal, akun & akses, akun Moodle, tema (Sistem/Terang/Gelap), pengingat otomatis, kunci aplikasi, dan "Hapus semua data".
+2. **Layanan Lokal (`app/lib/core/`, `app/lib/services/`).**
+   - **Prioritas & pengingat:** pengurutan otomatis berdasarkan urgensi tenggat dengan dukungan urutan manual. Notifikasi lokal otomatis pada **H-3** dan **H-1**. Tugas yang selesai lebih dari 1 tahun otomatis diarsipkan/dibersihkan.
+   - **Lisensi, akun & pembayaran (`services/license/`):** autentikasi Supabase Auth, uji coba 7 hari terikat perangkat (`ANDROID_ID`), verifikasi tanda tangan **Ed25519** secara offline, proteksi mundur jam perangkat, revalidasi 7 hari, masa tenggang offline 14 hari, checkout QRIS Midtrans, serta penukaran serial key.
+   - **Moodle (`services/moodle/`):** login, sinkronisasi, pengunduhan lampiran, dan pengumpulan tugas.
+3. **Basis Data Lokal (`app/lib/data/local/`).** SQLite terenkripsi menggunakan SQLCipher (`sqflite_sqlcipher`). Kunci enkripsi disimpan di `flutter_secure_storage` dan dapat dilindungi PIN atau biometrik perangkat (`local_auth`). **Tugas pribadi dan mata kuliah tidak pernah dikirim ke server Acikiwir.**
+4. **Cloud (`supabase/`).** Supabase Auth + PostgreSQL + Edge Functions. Hanya menyimpan data akun, catatan uji coba perangkat, transaksi pembayaran Midtrans, dan metadata lisensi — **tidak pernah** menyimpan tugas pribadi ataupun kredensial Moodle.
 
 ---
 
-## Licensing (paused)
+## Integrasi Moodle (`moodle.unai.edu`)
 
-The current build is a free demo: every feature (personal tasks, Moodle) works with no serial key, and there is no license section in Pengaturan. The license code is kept but not wired in, so it can come back later:
-
-- App: `services/license/license_client.dart`, `domain/models/license_state.dart`, `licenseClientProvider` / `licenseStateProvider` in `providers.dart` (nothing watches them now). "Hapus semua data" still calls `revoke-device`, which does nothing when no token is cached.
-- Server: the `licenses` tables and the `activate-license`, `validate-license`, `revoke-device` functions below.
-
-To bring a paywall back, gate the feature on `licenseStateProvider` again and restore a license section in `features/settings/settings_screen.dart`. Before selling keys, add a key-issuing script and a rate limit on `activate-license`.
-
----
-
-## Supabase setup (license)
-
-Only needed for the paused license functions. Personal tasks and Moodle work without it.
-
-### 1. Generate the Ed25519 license signing keypair
-
-```bash
-openssl genpkey -algorithm Ed25519 -out ed25519_private.pem
-openssl pkey -in ed25519_private.pem -outform DER | base64 -w0          # -> LICENSE_SIGNING_PRIVATE_KEY_B64
-openssl pkey -in ed25519_private.pem -pubout -outform DER | base64 -w0  # -> LICENSE_SIGNING_PUBLIC_KEY_B64
-```
-
-Keep the private key out of the repo.
-
-### 2. Deploy (Singapore region)
-
-```bash
-cd supabase
-supabase link --project-ref <your-project-ref>
-supabase db push
-supabase secrets set \
-  LICENSE_SIGNING_PRIVATE_KEY_B64="<pkcs8-b64>" \
-  LICENSE_SIGNING_PUBLIC_KEY_B64="<spki-b64>"
-supabase functions deploy activate-license
-supabase functions deploy validate-license
-supabase functions deploy revoke-device
-```
-
-Then build the app with the `--dart-define` values from [Optional build settings](#optional-build-settings---dart-define).
+- **Login:** username dan password dikirim ke `login/token.php` dengan layanan `moodle_mobile_app` (UNAI mengaktifkan web service mobile tanpa SSO). **Kata sandi tidak pernah disimpan**; hanya token dan private token yang disimpan di `flutter_secure_storage`.
+- **Sinkronisasi:** mengambil mata kuliah aktif, tugas (*assignment*), dan kuis (*quiz*). Berjalan otomatis saat aplikasi dibuka (jika sinkron terakhir sudah cukup lama) dan saat *pull-to-refresh*. Moodle memegang judul, tenggat, deskripsi, dan lampiran; pengguna memegang status centang, urutan manual, catatan pribadi, dan status sembunyikan tugas.
+- **Deskripsi:** disimpan dalam format HTML Moodle dan dirender oleh `core/widgets/moodle_html.dart` (mendukung tabel, penekanan teks, daftar, dan tautan). Warna bawaan dari Moodle diabaikan agar mode gelap tetap mudah dibaca.
+- **Aturan penyelesaian:**
+  - Tugas dicentang manual oleh pengguna, kecuali tugas yang sudah terkumpul saat impor pertama atau sudah dinilai tanpa kiriman.
+  - Kuis otomatis dianggap selesai setelah dikerjakan atau ditutup. Kuis yang ditutup tanpa percobaan ditandai **"Terlewat"**.
+  - **"Tidak kumpul":** tugas yang belum dikumpulkan dan sudah melewati batas akhir (*cut-off*). Tetap dihitung pada total matkul, tidak dihitung pada tenggat berikutnya, dan dikelompokkan di bagian terlipat.
+- **Lampiran:** diunduh memakai token ke cache aplikasi untuk dibuka di aplikasi lain atau disimpan melalui dialog sistem.
+- **Browser in-app:** login otomatis dengan `tool_mobile_get_autologin_key` (Moodle membatasi 1 kunci per 6 menit), lengkap dengan tombol untuk membuka di browser bawaan HP.
+- **Pengumpulan tugas:**
+  - File dan teks daring dikirim lewat `mod_assign_save_submission`, lalu `submit_for_grading` jika tugas mewajibkannya.
+  - Karena Moodle UNAI kadang lambat merespons meski kiriman sudah tersimpan, layar dapat ditutup setelah pengiriman dimulai dan `SubmissionTracker` memantau statusnya di latar belakang.
+  - Kiriman yang sudah masuk dibuka dalam mode baca-saja dengan tombol **Ubah kiriman** dan hapus kiriman (`mod_assign_remove_submission`, Moodle 4.0+) selama Moodle masih mengizinkan perubahan.
+- **Catatan sebelum penggunaan luas:** beri tahu pihak IT UNAI; aplikasi mengidentifikasi diri sebagai klien kompatibel MoodleMobile.
 
 ---
 
-## Folder structure
+## Akun, Uji Coba, Pembayaran QRIS & Lisensi
+
+Aplikasi menerapkan model akses berbasis uji coba dan langganan tanpa mengunci data lokal pengguna:
+
+- **Uji coba 7 hari berbasis perangkat:** perangkat baru mendapatkan masa uji coba penuh selama 7 hari yang terikat pada hash `ANDROID_ID` (diambil melalui `MainActivity.kt`), sehingga tidak dapat direset dengan instal ulang. Koneksi internet diperlukan sekali saat peluncuran pertama untuk aktivasi awal.
+- **Paket langganan (QRIS via Midtrans):**
+  - **1 Bulan:** Rp 5.000 (aktif 30 hari, maks. 2 perangkat per akun)
+  - **1 Semester (4 Bulan):** Rp 20.000 (aktif 120 hari, maks. 2 perangkat per akun)
+  - Pembayaran diproses melalui Midtrans Snap QRIS (`create-checkout`) dan dikonfirmasi otomatis lewat webhook bertanda tangan SHA-512 (`midtrans-webhook`). Saat kembali ke aplikasi, status langganan langsung diperbarui otomatis.
+- **Penukaran Serial Key:** selain QRIS langsung, pengguna juga dapat menukarkan kode serial sekali pakai (misalnya `ACIK-2026-SEM1-7842`) pada akunnya melalui `redeem-key`.
+- **Verifikasi Offline & Mode Baca-Saja (*Read-Only*):**
+  - Server menandatangani token akses dengan **Ed25519** yang diverifikasi secara offline di HP.
+  - Aplikasi melakukan revalidasi berkala setiap **7 hari**, dengan masa tenggang offline hingga **14 hari** (dilengkapi deteksi mundur jam perangkat).
+  - Jika masa uji coba atau langganan berakhir, seluruh tugas dan mata kuliah lokal tetap dapat dibaca, sementara penambahan/pengubahan tugas dan sinkronisasi Moodle dikunci hingga paket diaktifkan kembali.
+
+---
+
+## Setup Backend Supabase & Midtrans
+
+Panduan lengkap langkah demi langkah tersedia di [supabase/SETUP_PAYWALL.md](./supabase/SETUP_PAYWALL.md). Ringkasannya:
+
+1. **Jalankan migrasi database** (di SQL Editor Supabase atau lewat `npx supabase db push --remote`):
+   - `supabase/migrations/0001_create_licenses.sql`
+   - `supabase/migrations/0002_accounts_and_trials.sql`
+   - `supabase/migrations/0003_payment_orders.sql`
+2. **Aktifkan provider Email** di **Supabase Dashboard → Authentication → Providers → Email**.
+3. **Buat pasangan kunci Ed25519:**
+   ```bash
+   openssl genpkey -algorithm ED25519 -out ed25519_private.pem
+   openssl pkey -in ed25519_private.pem -pubout -out ed25519_public.pem
+   openssl pkey -in ed25519_private.pem -outform DER | base64 -w 0        # -> LICENSE_SIGNING_PRIVATE_KEY_B64
+   openssl pkey -in ed25519_public.pem -pubin -outform DER | base64 -w 0  # -> LICENSE_SIGNING_PUBLIC_KEY_B64 & LICENSE_PUBLIC_KEY_B64
+   ```
+   Simpan `ed25519_private.pem` secara rahasia dan jangan pernah di-commit.
+4. **Atur secret & deploy Edge Functions:**
+   ```bash
+   npx supabase secrets set --remote \
+     LICENSE_SIGNING_PRIVATE_KEY_B64="<pkcs8-b64>" \
+     LICENSE_SIGNING_PUBLIC_KEY_B64="<spki-b64>" \
+     MIDTRANS_SERVER_KEY="<SB-Mid-server-...>" \
+     MIDTRANS_IS_PRODUCTION="false"
+
+   npx supabase functions deploy start-trial --remote --no-verify-jwt --use-api
+   npx supabase functions deploy sync-entitlement --remote --no-verify-jwt --use-api
+   npx supabase functions deploy redeem-key --remote --no-verify-jwt --use-api
+   npx supabase functions deploy revoke-device --remote --no-verify-jwt --use-api
+   npx supabase functions deploy create-checkout --remote --no-verify-jwt --use-api
+   npx supabase functions deploy midtrans-webhook --remote --no-verify-jwt --use-api
+   ```
+5. **Atur Notification URL Midtrans** ke `https://<project-ref>.supabase.co/functions/v1/midtrans-webhook` (untuk pengujian tanpa uang asli, gunakan Midtrans Sandbox & simulator QRIS).
+6. **Cetak serial key (opsional, lewat SQL Editor):**
+   ```sql
+   select public.mint_serial_key('ACIK-2026-SEM1-7842', 'semester', 120, 2, 'Catatan pembeli');
+   ```
+
+---
+
+## Struktur Folder
 
 ```text
-E:\Software\Android\
+Acikiwir-Task/
 ├── README.md
-├── TGS-11_Acikiwir_Minggu12.docx     architecture document
-├── docs/ui-screens/                  screenshots
-├── .toolchain/                       Flutter, JDK 17, Android SDK (git-ignored)
+├── TGS-11_Acikiwir_Minggu12.docx     dokumen arsitektur
+├── app.env                           konfigurasi --dart-define lokal (git-ignored)
+├── docs/ui-screens/                  tangkapan layar UI
 ├── supabase/
-│   ├── migrations/0001_create_licenses.sql
-│   └── functions/                    activate-license, validate-license, revoke-device, _shared
+│   ├── config.toml
+│   ├── SETUP_PAYWALL.md              panduan lengkap setup Supabase & Midtrans
+│   ├── migrations/
+│   │   ├── 0001_create_licenses.sql
+│   │   ├── 0002_accounts_and_trials.sql
+│   │   └── 0003_payment_orders.sql
+│   └── functions/                    start-trial, sync-entitlement, redeem-key,
+│                                     create-checkout, midtrans-webhook, revoke-device,
+│                                     activate-license, validate-license, _shared
 └── app/
     ├── pubspec.yaml
-    ├── android/                      Gradle config (see "Build quirks")
-    ├── test/
+    ├── android/                      konfigurasi Gradle & MainActivity (ANDROID_ID)
+    ├── test/                         unit test & widget test
     └── lib/
-        ├── main.dart, app.dart       entry point, lock screen, bottom navigation
-        ├── providers.dart            Riverpod providers and notifiers
+        ├── main.dart, app.dart       entry point, layar kunci, gerbang aktivasi, navigasi
+        ├── providers.dart            provider & notifier Riverpod
         ├── core/
-        │   ├── config/               build-time settings (dart-defines)
-        │   ├── crypto/, security/    hashing, Ed25519 verification, app lock
-        │   ├── format/               date wording (DueFormat), HTML to text
-        │   ├── theme/                colours, type scale, urgency colours
-        │   └── widgets/              shared widgets, deadline picker, MoodleHtml
-        ├── data/local/               encrypted SQLite
-        ├── domain/models/            PersonalTask (+ TaskStatus), Course, license
+        │   ├── config/               pengaturan waktu build (dart-define)
+        │   ├── crypto/, security/    hashing SHA-256, verifikasi Ed25519, kunci aplikasi
+        │   ├── format/               format tanggal (DueFormat), konversi HTML ke teks
+        │   ├── theme/                skema warna, tipografi Poppins, warna urgensi
+        │   └── widgets/              komponen bersama, pemilih tenggat, MoodleHtml
+        ├── data/local/               basis data SQLite terenkripsi (SQLCipher)
+        ├── domain/models/            PersonalTask (+ TaskStatus), Course, LicenseState
         ├── services/
-        │   ├── moodle/               client, sync, session/submission, file types, account store
-        │   ├── priority/             deadline sorting
-        │   ├── notifications/        H-3 / H-1 reminders
-        │   └── license/              license client
+        │   ├── moodle/               klien API, sinkronisasi, sesi/pengumpulan, tipe file, akun
+        │   ├── priority/             mesin pengurutan prioritas tenggat
+        │   ├── notifications/        pengingat lokal H-3 / H-1
+        │   └── license/              klien akun, uji coba, pembayaran QRIS & lisensi offline
         └── features/
-            ├── dashboard/            Tugas tab, task editor
-            ├── courses/              Matkul tab, course page, Moodle login
-            ├── tasks/                task card, Moodle task sheet
-            ├── moodle/               submission screen and tracker, in-app browser, files
-            └── settings/             Pengaturan tab
+            ├── dashboard/            tab Tugas, kalender akademik, editor tugas
+            ├── courses/              tab Matkul, halaman matkul, login Moodle
+            ├── tasks/                kartu tugas, lembar detail tugas/kuis Moodle
+            ├── moodle/               layar pengumpulan & pelacak, browser in-app, lampiran
+            ├── account/              lembar akun, paywall, checkout QRIS & tukar serial key
+            └── settings/             tab Pengaturan
 ```
 
 ---
 
-## Roadmap alignment (Now)
+## Penyelarasan Roadmap
 
-- **N1:** Offline personal task tracker. Fast entry (under 30 s), automatic deadline priority with manual reorder, H-3 and H-1 local notifications, no ads, and a local counter of active days. Moodle import and submission.
-- **N3:** Premium serial key activation. Manual QRIS distribution, 2-device cap, validation every 7 days, 14-day offline grace period. **Paused:** the demo build is fully free; the code is kept dormant.
-- **Next:** an account center using Supabase Auth, tied to the serial key. It must never reuse Moodle credentials.
+- **N1 (Selesai):** Pengelola tugas pribadi offline-first. Input cepat, prioritas tenggat otomatis dengan urutan manual, kalender akademik, notifikasi lokal H-3 dan H-1, bebas iklan, penghitung hari aktif lokal, serta impor & pengumpulan tugas Moodle.
+- **N3 (Aktif):** Pusat akun berbasis Supabase Auth (terpisah dari kredensial Moodle), uji coba 7 hari terikat perangkat, pembayaran QRIS otomatis via Midtrans (1 Bulan / 1 Semester), penukaran serial key, batas 2 perangkat, verifikasi Ed25519 offline, revalidasi 7 hari, dan masa tenggang offline 14 hari.
